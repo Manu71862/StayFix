@@ -215,10 +215,17 @@ app.get("/", (req, res) => {
 app.get("/login", (req, res) => {
     res.render("login");
 });
-
 app.get("/register", async (req, res) => {
-
     try {
+        if (!req.session.registerPage) {
+            req.session.registerPage = true;
+            await new Promise((resolve, reject) => {
+                req.session.save(err => {
+                    if (err) reject(err);
+                    else resolve();
+                });
+            });
+        }
 
         const students = await User.find({
             role: "student"
@@ -227,16 +234,12 @@ app.get("/register", async (req, res) => {
         const roomCounts = {};
 
         students.forEach((student) => {
-
             if (student.roomNumber) {
-
                 if (!roomCounts[student.roomNumber]) {
                     roomCounts[student.roomNumber] = 0;
                 }
-
                 roomCounts[student.roomNumber]++;
             }
-
         });
 
         res.render("register", {
@@ -244,12 +247,9 @@ app.get("/register", async (req, res) => {
         });
 
     } catch (err) {
-
         console.log(err);
         res.send("Something went wrong");
-
     }
-
 });
 
 app.post("/register", async (req, res) => {
