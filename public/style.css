@@ -181,3 +181,44 @@ body {
 .card {
     transition: transform 0.2s ease;
 }
+
+.navbar-toggler {
+    display: block;
+    border: 1px solid #dee2e6 !important;
+    padding: 6px 10px;
+}
+
+.navbar-toggler-icon {
+    display: inline-block;
+    width: 1.5em;
+    height: 1.5em;
+    background-image: var(--bs-navbar-toggler-icon-bg) !important;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100%;
+}
+
+@media (min-width: 992px) {
+    .navbar-toggler {
+        display: none;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .navbar-collapse {
+        padding: 15px 0;
+    }
+
+    .navbar-nav {
+        align-items: flex-start;
+        gap: 0 !important;
+    }
+
+    .navbar-nav .nav-link {
+        padding: 10px 0 !important;
+    }
+
+    .navbar .d-flex {
+        justify-content: flex-start;
+    }
+}
