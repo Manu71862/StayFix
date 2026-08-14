@@ -22,7 +22,32 @@ const rateLimit = require("express-rate-limit");
 const cookieParser = require("cookie-parser");
 const { doubleCsrf } = require("csrf-csrf");
 
-app.use(helmet());
+app.use(
+    helmet({
+        contentSecurityPolicy: {
+            directives: {
+                defaultSrc: ["'self'"],
+                scriptSrc: [
+                    "'self'",
+                    "https://cdn.jsdelivr.net"
+                ],
+                styleSrc: [
+                    "'self'",
+                    "https://cdn.jsdelivr.net",
+                    "https://fonts.googleapis.com"
+                ],
+                fontSrc: [
+                    "'self'",
+                    "https://fonts.gstatic.com"
+                ],
+                imgSrc: [
+                    "'self'",
+                    "data:"
+                ]
+            }
+        }
+    })
+);
 
 app.set("views", path.join(__dirname, "views"));
 app.set("view engine", "ejs");
