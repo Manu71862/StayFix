@@ -219,9 +219,24 @@ app.get("/", (req, res) => {
     res.render("home");
 });
 
-app.get("/login", (req, res) => {
-    res.render("login");
+app.get("/login", async (req, res) => {
+    try {
+        req.session.loginPage = true;
+
+        await new Promise((resolve, reject) => {
+            req.session.save(err => {
+                if (err) reject(err);
+                else resolve();
+            });
+        });
+
+        res.render("login");
+    } catch (err) {
+        console.log(err);
+        res.status(500).send("Something went wrong");
+    }
 });
+
 app.get("/register", async (req, res) => {
     try {
         if (!req.session.registerPage) {
