@@ -167,13 +167,13 @@ app.use((req, res, next) => {
     console.log("COOKIES:", req.headers.cookie);
     next();
 });
-
 const {
     generateCsrfToken,
     doubleCsrfProtection
 } = doubleCsrf({
     getSecret: () => process.env.SESSION_SECRET,
     getSessionIdentifier: (req) => req.sessionID,
+    getCsrfTokenFromRequest: (req) => req.body._csrf,
     cookieName: "csrf-token",
     cookieOptions: {
         httpOnly: true,
