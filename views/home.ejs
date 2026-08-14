@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StayFix</title>
+<link rel="icon" type="image/png" href="/fav.png">
+    <link 
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
+    rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+   <nav class="navbar navbar-expand-lg bg-body-tertiary sticky-top shadow-sm">
+  <div class="container-fluid">
+
+    <a class="navbar-brand d-flex align-items-center" href="#">
+      <img src="/fav.png" alt="StayFix Logo" width="40" height="40"
+           class="d-inline-block align-text-top me-2">
+      <strong>StayFix</strong>
+    </a>
+
+    <button class="navbar-toggler" type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#navbarNav"
+            aria-controls="navbarNav"
+            aria-expanded="false"
+            aria-label="Toggle navigation">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+
+    <div class="collapse navbar-collapse" id="navbarNav">
+
+      <ul class="navbar-nav mx-auto gap-5">
+
+        <li class="nav-item">
+          <a class="nav-link active" aria-current="page" href="#">
+            Home
+          </a>
+        </li>
+
+        <li class="nav-item">
+          <a class="nav-link" href="#">
+            About
+          </a>
+        </li>
+
+        <li class="nav-item">
+          <a class="nav-link" href="#">
+            Contact
+          </a>
+        </li>
+
+      </ul>
+
+      <div class="d-flex gap-2">
+        <a href="/login" class="btn btn-outline-primary">
+          Login
+        </a>
+
+        <a href="#" class="btn btn-primary">
+          Register
+        </a>
+      </div>
+
+    </div>
+  </div>
+</nav>
+<div class="hero">
+    <div class="container">
+        <h1>Welcome to StayFix . . .</h1>
+
+        <h2>Hostel Complaint Management System</h2>
+
+        <p>
+            Report hostel issues easily and track their progress
+        </p>
+
+        <a href="#" class="btn btn-primary">
+            Raise a Complaint
+        </a>
+    </div>
+</div>
+<section class="py-5">
+    <div class="container">
+
+        <div class="text-center mb-5">
+            <h2 class="fw-bold">How StayFix Works</h2>
+            <p class="text-muted">
+                From reporting an issue to getting it resolved
+            </p>
+        </div>
+
+        <div class="row text-center">
+
+            <div class="col-md-3">
+                <div class="step-number">01</div>
+                <h5 class="mt-3">Report</h5>
+                <p class="text-muted">
+                    Students submit their hostel complaint
+                </p>
+            </div>
+
+            <div class="col-md-3">
+                <div class="step-number">02</div>
+                <h5 class="mt-3">Review</h5>
+                <p class="text-muted">
+                    The floor coordinator reviews the complaint
+                </p>
+            </div>
+
+            <div class="col-md-3">
+                <div class="step-number">03</div>
+                <h5 class="mt-3">Resolve</h5>
+                <p class="text-muted">
+                    The responsible authority works on the issue
+                </p>
+            </div>
+
+            <div class="col-md-3">
+                <div class="step-number">04</div>
+                <h5 class="mt-3">Complete</h5>
+                <p class="text-muted">
+                    The student gets the final status
+                </p>
+            </div>
+
+        </div>
+
+    </div>
+</section>
+<section class="py-5 bg-light">
+    <div class="container text-center">
+
+        <h2>Why Use StayFix?</h2>
+        <p class="text-muted">
+            Everything you need to manage hostel complaints efficiently
+        </p>
+
+        <div class="row mt-5 g-4">
+
+            <div class="col-md-3">
+                <div class="card h-100 shadow-sm border-0">
+                    <div class="card-body p-4">
+                        <i class="bi bi-pencil-square feature-icon"></i>
+                        <h5>Easy Complaint Registration</h5>
+                        <p>
+                            Submit hostel complaints quickly and easily
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card h-100 shadow-sm border-0">
+                    <div class="card-body p-4">
+                        <i class="bi bi-clipboard-check feature-icon"></i>
+                        <h5>Track Complaint Status</h5>
+                        <p>
+                            Check the progress of your complaint at any time
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card h-100 shadow-sm border-0">
+                    <div class="card-body p-4">
+                        <i class="bi bi-bell feature-icon"></i>
+                        <h5>Quick Updates</h5>
+                        <p>
+                            Stay informed when your complaint status changes
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card h-100 shadow-sm border-0">
+                    <div class="card-body p-4">
+                        <i class="bi bi-people feature-icon"></i>
+                        <h5>Role-Based Management</h5>
+                        <p>
+                            Complaints are handled according to hostel roles
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</section>
+<section class="py-5 bg-light">
+    <div class="container">
+
+        <div class="text-center mb-5">
+            <h2 class="fw-bold">Built for Every Role</h2>
+            <p class="text-muted">
+                StayFix connects everyone involved in resolving hostel issues
+            </p>
+        </div>
+
+        <div class="row g-4">
+
+            <div class="col-md-3">
+                <div class="role-card text-center">
+                    <i class="bi bi-person role-icon"></i>
+                    <h5 class="mt-3">Student</h5>
+                    <p class="text-muted">
+                        Raise complaints and track their progress
+                    </p>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="role-card text-center">
+                    <i class="bi bi-person-workspace role-icon"></i>
+                    <h5 class="mt-3">Floor Coordinator</h5>
+                    <p class="text-muted">
+                        Review and manage complaints from the floor
+                    </p>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="role-card text-center">
+                    <i class="bi bi-person-badge role-icon"></i>
+                    <h5 class="mt-3">Hostel Warden</h5>
+                    <p class="text-muted">
+                        Monitor complaints and oversee resolutions
+                    </p>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="role-card text-center">
+                    <i class="bi bi-shield-check role-icon"></i>
+                    <h5 class="mt-3">Chief Warden</h5>
+                    <p class="text-muted">
+                        Oversee escalated issues and final resolution
+                    </p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</section>
+<section class="py-5 bg-light">
+    <div class="container">
+
+        <div class="text-center mb-5">
+            <h2 class="fw-bold">Complaint Categories</h2>
+            <p class="text-muted">
+                Report issues across different areas of your hostel
+            </p>
+        </div>
+
+        <div class="row g-4">
+
+            <div class="col-md-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <i class="bi bi-lightning-charge feature-icon"></i>
+                        <h5 class="mt-3">Electrical</h5>
+                        <p class="text-muted">
+                            Report problems with lights, fans, switches and other electrical equipment
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <i class="bi bi-droplet feature-icon"></i>
+                        <h5 class="mt-3">Plumbing</h5>
+                        <p class="text-muted">
+                            Report water leakage, taps, bathrooms and other plumbing issues
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <i class="bi bi-tools feature-icon"></i>
+                        <h5 class="mt-3">Maintenance</h5>
+                        <p class="text-muted">
+                            Report furniture, doors, windows and general maintenance problems
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <i class="bi bi-stars feature-icon"></i>
+                        <h5 class="mt-3">Cleanliness</h5>
+                        <p class="text-muted">
+                            Report cleaning, waste disposal and hygiene-related issues
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <i class="bi bi-wifi feature-icon"></i>
+                        <h5 class="mt-3">Internet</h5>
+                        <p class="text-muted">
+                            Report Wi-Fi connectivity and network-related problems
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <i class="bi bi-three-dots feature-icon"></i>
+                        <h5 class="mt-3">Other</h5>
+                        <p class="text-muted">
+                            Submit any hostel issue that doesn't fit the listed categories
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</section>
+<section class="py-5">
+    <div class="container">
+        <div class="p-5 text-center rounded-4 cta-section">
+
+            <h2 class="fw-bold">Have a Hostel Issue?</h2>
+
+            <p class="lead mt-3">
+                Report it through StayFix and keep track of its progress.
+            </p>
+
+            <div class="mt-4">
+                <a href="#" class="btn btn-primary btn-lg me-2">
+                    Raise a Complaint
+                </a>
+
+                <a href="#" class="btn btn-outline-primary btn-lg">
+                    Login
+                </a>
+            </div>
+
+        </div>
+    </div>
+</section>
+<footer class="py-4 border-top">
+    <div class="container">
+
+        <div class="row align-items-center">
+
+            <div class="col-md-6">
+                <h5 class="fw-bold mb-1">StayFix</h5>
+                <p class="text-muted mb-0">
+                    Hostel Complaint Management System
+                </p>
+            </div>
+
+            <div class="col-md-6 text-md-end mt-3 mt-md-0">
+                <a href="#" class="text-decoration-none text-muted me-3">
+                    Home
+                </a>
+
+                <a href="#" class="text-decoration-none text-muted me-3">
+                    About
+                </a>
+
+                <a href="#" class="text-decoration-none text-muted">
+                    Contact
+                </a>
+            </div>
+
+        </div>
+
+        <hr>
+
+        <div class="text-center text-muted small">
+            © 2026 StayFix. All rights reserved.
+        </div>
+
+    </div>
+</footer>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

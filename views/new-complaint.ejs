@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Submit Complaint | StayFix</title>
+
+    <link rel="icon" type="image/png" href="/fav.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
+        rel="stylesheet">
+
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+
+    <link rel="stylesheet" href="/style.css">
+</head>
+
+<body class="bg-light">
+
+    <nav class="navbar navbar-expand-lg bg-white shadow-sm">
+        <div class="container">
+
+            <a class="navbar-brand d-flex align-items-center" href="/student/dashboard">
+                <img src="/fav.png" alt="StayFix Logo" height="42" class="me-2">
+                <span class="fw-semibold">StayFix</span>
+            </a>
+
+            <a href="/student/dashboard" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-left me-1"></i>
+                Dashboard
+            </a>
+
+        </div>
+    </nav>
+
+
+    <main class="container py-5">
+
+        <div class="row justify-content-center">
+
+            <div class="col-12 col-md-9 col-lg-7">
+
+                <div class="card border-0 shadow-sm rounded-4">
+
+                    <div class="card-body p-4 p-md-5">
+
+                        <div class="mb-4">
+
+                            <h3 class="fw-semibold">
+                                Submit a Complaint
+                            </h3>
+
+                            <p class="text-secondary mb-0">
+                                Tell us about the issue you're facing in the hostel.
+                            </p>
+
+                        </div>
+
+
+                        <form action="/complaints" method="POST">
+
+                            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+                            <div class="mb-3">
+
+                                <label class="form-label fw-medium">
+                                    Complaint Category
+                                </label>
+
+                                <select name="category" class="form-select" required>
+
+                                    <option value="" selected disabled>
+                                        Select category
+                                    </option>
+
+                                    <option value="Electrical">
+                                        Electrical
+                                    </option>
+
+                                    <option value="Plumbing">
+                                        Plumbing
+                                    </option>
+
+                                    <option value="Cleaning">
+                                        Cleaning
+                                    </option>
+
+                                    <option value="Food">
+                                        Food
+                                    </option>
+
+                                    <option value="Internet">
+                                        Internet
+                                    </option>
+
+                                    <option value="Furniture">
+                                        Furniture
+                                    </option>
+
+                                    <option value="Other">
+                                        Other
+                                    </option>
+
+                                </select>
+
+                            </div>
+
+
+                            <div class="mb-3">
+
+                                <label class="form-label fw-medium">
+                                    Complaint Title
+                                </label>
+
+                                <input
+                                    type="text"
+                                    name="title"
+                                    class="form-control"
+                                    placeholder="Example: Fan not working"
+                                    required>
+
+                            </div>
+
+
+                            <div class="mb-3">
+
+                                <label class="form-label fw-medium">
+                                    Description
+                                </label>
+
+                                <textarea
+                                    name="description"
+                                    class="form-control"
+                                    rows="5"
+                                    placeholder="Describe the problem in detail..."
+                                    required></textarea>
+
+                            </div>
+
+
+                            <div class="alert alert-light border">
+
+                                <div class="d-flex">
+
+                                    <i class="bi bi-info-circle me-2"></i>
+
+                                    <div>
+                                        <strong>Your details</strong>
+
+                                        <p class="mb-0 text-secondary small">
+                                            <%= user.name %> ·
+                                            Student ID: <%= user.studentId %> ·
+                                            Room: <%= user.roomNumber %>
+                                        </p>
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+
+                            <button
+                                type="submit"
+                                class="btn btn-primary w-100 py-2">
+
+                                <i class="bi bi-send me-1"></i>
+                                Submit Complaint
+
+                            </button>
+
+                        </form>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </main>
+
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+
+</body>
+</html>

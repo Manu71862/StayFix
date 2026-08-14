@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Login | StayFix</title>
+    <link rel="icon" type="image/png" href="/fav.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
+        rel="stylesheet">
+
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+
+    <link rel="stylesheet" href="/style.css">
+</head>
+
+<body class="bg-light">
+
+    <div class="container min-vh-100 d-flex align-items-center justify-content-center">
+
+        <div class="row justify-content-center w-100">
+
+            <div class="col-12 col-sm-10 col-md-7 col-lg-5 col-xl-4">
+
+                <div class="card border-0 shadow-sm rounded-4">
+
+                    <div class="card-body p-4 p-md-5">
+
+                        <div class="text-center mb-4">
+
+                            <a href="/" class="text-decoration-none">
+                                <img src="/fav.png"
+                                     alt="StayFix Logo"
+                                     height="60">
+                            </a>
+
+                            <h3 class="fw-semibold mt-4 mb-2">
+                                Welcome
+                            </h3>
+
+                            <p class="text-secondary mb-0">
+                                Login to continue to StayFix
+                            </p>
+
+                        </div>
+
+
+                        <form action="/login" method="POST">
+
+                            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+                            <div class="mb-3">
+
+                                <label for="email" class="form-label fw-medium">
+                                    Email or ID
+                                </label>
+
+                                <div class="input-group">
+
+                                    <span class="input-group-text bg-white">
+                                        <i class="bi bi-person"></i>
+                                    </span>
+
+                                    <input
+                                        type="text"
+                                        class="form-control"
+                                        id="email"
+                                        name="email"
+                                        placeholder="Enter your email or ID"
+                                        required>
+
+                                </div>
+
+                            </div>
+
+
+                            <div class="mb-3">
+
+                                <label for="password" class="form-label fw-medium">
+                                    Password
+                                </label>
+
+                                <div class="input-group">
+
+                                    <span class="input-group-text bg-white">
+                                        <i class="bi bi-lock"></i>
+                                    </span>
+
+                                    <input
+                                        type="password"
+                                        class="form-control"
+                                        id="password"
+                                        name="password"
+                                        placeholder="Enter your password"
+                                        required>
+
+                                </div>
+
+                            </div>
+
+
+                            <div class="d-flex justify-content-between align-items-center mb-4">
+
+                                <div class="form-check">
+
+                                    <input
+                                        class="form-check-input"
+                                        type="checkbox"
+                                        id="remember">
+
+                                    <label class="form-check-label text-secondary" for="remember">
+                                        Remember me
+                                    </label>
+
+                                </div>
+
+                                <a href="#" class="text-primary text-decoration-none small">
+                                    Forgot password?
+                                </a>
+
+                            </div>
+
+
+                            <button type="submit" class="btn btn-primary w-100 py-2">
+                                Login
+                            </button>
+
+                        </form>
+
+
+                        <div class="text-center mt-4">
+
+                            <p class="text-secondary mb-0">
+                                Don't have an account?
+
+                                <a href="/register"
+                                   class="text-primary text-decoration-none fw-medium">
+                                    Register
+                                </a>
+                            </p>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+
+</body>
+</html>

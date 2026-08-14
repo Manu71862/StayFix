@@ -1,0 +1,1196 @@
+require("dotenv").config();
+
+const express = require("express");
+const app = express();
+
+app.set("trust proxy", 1);
+
+const helmet = require("helmet");
+const { MongoStore } = require("connect-mongo");
+const mongoose = require("mongoose");
+const path = require("path");
+const methodOverride = require("method-override");
+const bcrypt = require("bcrypt");
+const User = require("./models/user.js");
+const Complaint = require("./models/complaints.js");
+const Room = require("./models/Room");
+const session = require("express-session");
+const rateLimit = require("express-rate-limit");
+const cookieParser = require("cookie-parser");
+const { doubleCsrf } = require("csrf-csrf");
+
+app.use(helmet());
+
+app.set("views", path.join(__dirname, "views"));
+app.set("view engine", "ejs");
+
+app.use(express.static(path.join(__dirname, "public")));
+app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
+app.use(methodOverride("_method"));
+
+async function initializeRooms() {
+    const rooms = [];
+
+    for (let floor = 1; floor <= 9; floor++) {
+        for (let room = 1; room <= 16; room++) {
+            for (let section of ["A", "B"]) {
+                const roomNumber = `${floor}${String(room).padStart(2, "0")}-${section}`;
+
+                rooms.push({
+                    roomNumber: roomNumber
+                });
+            }
+        }
+    }
+
+    const studentCounts = await User.aggregate([
+        {
+            $match: {
+                role: "student",
+                roomNumber: {
+                    $exists: true,
+                    $ne: ""
+                }
+            }
+        },
+        {
+            $group: {
+                _id: "$roomNumber",
+                count: {
+                    $sum: 1
+                }
+            }
+        }
+    ]);
+
+    const countMap = {};
+
+    studentCounts.forEach((room) => {
+        countMap[room._id] = room.count;
+    });
+
+    const operations = rooms.map((room) => ({
+        updateOne: {
+            filter: {
+                roomNumber: room.roomNumber
+            },
+            update: {
+                $setOnInsert: {
+                    roomNumber: room.roomNumber
+                },
+                $set: {
+                    occupied: Math.min(countMap[room.roomNumber] || 0, 3)
+                }
+            },
+            upsert: true
+        }
+    }));
+
+    await Room.bulkWrite(operations);
+
+    console.log("Room data initialized");
+}
+
+const port = process.env.PORT || 3000;
+
+async function startServer() {
+    try {
+        await mongoose.connect(process.env.MONGODB_URI);
+
+        console.log("connection successful");
+
+        await initializeRooms();
+
+        app.listen(port, () => {
+            console.log(`Server is running on port ${port}`);
+        });
+
+    } catch (err) {
+        console.error("Failed to start server:", err.message);
+        process.exit(1);
+    }
+}
+
+startServer();
+
+app.use(session({
+    secret: process.env.SESSION_SECRET,
+
+    store: MongoStore.create({
+        mongoUrl: process.env.MONGODB_URI,
+        collectionName: "sessions"
+    }),
+
+    resave: false,
+    saveUninitialized: false,
+
+    cookie: {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 1000 * 60 * 60
+    }
+}));
+
+const {
+    generateCsrfToken,
+    doubleCsrfProtection
+} = doubleCsrf({
+    getSecret: () => process.env.SESSION_SECRET,
+    getSessionIdentifier: (req) => req.sessionID,
+    cookieName: "csrf-token",
+    cookieOptions: {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production"
+    }
+});
+
+app.use((req, res, next) => {
+    res.locals.csrfToken = generateCsrfToken(req, res);
+    next();
+});
+
+app.use(doubleCsrfProtection);
+
+function isStudent(req, res, next) {
+    if (!req.session.user) {
+        return res.redirect("/login");
+    }
+
+    if (req.session.user.role !== "student") {
+        return res.send("Access denied");
+    }
+
+    next();
+}
+
+function mustChangePassword(req, res, next) {
+    if (!req.session.user) {
+        return res.redirect("/login");
+    }
+
+    if (req.session.user.mustChangePassword === true) {
+        return res.redirect("/change-password");
+    }
+
+    next();
+}
+
+app.get("/", (req, res) => {
+    res.render("home");
+});
+
+app.get("/login", (req, res) => {
+    res.render("login");
+});
+
+app.get("/register", async (req, res) => {
+
+    try {
+
+        const students = await User.find({
+            role: "student"
+        }).select("roomNumber");
+
+        const roomCounts = {};
+
+        students.forEach((student) => {
+
+            if (student.roomNumber) {
+
+                if (!roomCounts[student.roomNumber]) {
+                    roomCounts[student.roomNumber] = 0;
+                }
+
+                roomCounts[student.roomNumber]++;
+            }
+
+        });
+
+        res.render("register", {
+            roomCounts: roomCounts
+        });
+
+    } catch (err) {
+
+        console.log(err);
+        res.send("Something went wrong");
+
+    }
+
+});
+
+app.post("/register", async (req, res) => {
+
+    try {
+
+        let {
+            name,
+            studentId,
+            email,
+            roomNumber,
+            username,
+            password
+        } = req.body;
+
+        const roomPattern = /^[1-9](0[1-9]|1[0-6])-[AB]$/;
+
+        if (!roomPattern.test(roomNumber)) {
+            return res.status(400).send("Invalid room number");
+        }
+
+        if (!password || password.length < 8) {
+    return res.status(400).send("Password must be at least 8 characters");
+}
+
+        const existingUsername = await User.findOne({
+            username: username
+        });
+
+        if (existingUsername) {
+            return res.send("Username already exists");
+        }
+
+        const existingEmail = await User.findOne({
+            email: email
+        });
+
+        if (existingEmail) {
+            return res.send("Email already exists");
+        }
+
+        const existingStudentId = await User.findOne({
+            studentId: studentId
+        });
+
+        if (existingStudentId) {
+            return res.send("Student ID already exists");
+        }
+
+        const hashedPassword = await bcrypt.hash(password, 10);
+
+        const room = await Room.findOneAndUpdate(
+            {
+                roomNumber: roomNumber,
+                occupied: {
+                    $lt: 3
+                }
+            },
+            {
+                $inc: {
+                    occupied: 1
+                }
+            },
+            {
+                new: true
+            }
+        );
+
+        if (!room) {
+            return res.send("This room is already full");
+        }
+
+        try {
+
+            const newUser = new User({
+                name: name,
+                studentId: studentId,
+                email: email,
+                roomNumber: roomNumber,
+                username: username,
+                password: hashedPassword,
+                role: "student",
+                mustChangePassword: false
+            });
+
+            await newUser.save();
+
+            console.log("student was registered");
+
+            res.redirect("/login");
+
+        } catch (err) {
+
+            await Room.findOneAndUpdate(
+                {
+                    roomNumber: roomNumber,
+                    occupied: {
+                        $gt: 0
+                    }
+                },
+                {
+                    $inc: {
+                        occupied: -1
+                    }
+                }
+            );
+
+            if (err.code === 11000) {
+                return res.status(400).send(
+                    "Username, email, or student ID already exists"
+                );
+            }
+
+            throw err;
+        }
+
+    } catch (err) {
+
+        console.log(err);
+        res.status(500).send("Something went wrong");
+
+    }
+
+});
+
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: "Too many login attempts. Please try again later."
+});
+
+app.post("/login", loginLimiter, (req, res) => {
+
+    let {
+        email,
+        password
+    } = req.body;
+
+    if (!email || !password) {
+        return res.status(400).send(
+            "Email/username and password are required"
+        );
+    }
+
+    User.findOne({
+        $or: [
+            {
+                email: email
+            },
+            {
+                studentId: email
+            },
+            {
+                username: email
+            }
+        ]
+    })
+
+    .then((user) => {
+
+        if (!user) {
+    return res.send("Invalid username/email/student ID or password");
+}
+
+        bcrypt.compare(password, user.password)
+
+        .then((result) => {
+
+            if (result) {
+
+                req.session.regenerate((err) => {
+
+                    if (err) {
+                        console.log(err);
+                        return res.send("Something went wrong");
+                    }
+
+                    req.session.user = {
+                        id: user._id,
+                        name: user.name,
+                        username: user.username,
+                        role: user.role,
+                        studentId: user.studentId,
+                        roomNumber: user.roomNumber,
+                        assignedFloor: user.assignedFloor,
+                        mustChangePassword: user.mustChangePassword
+                    };
+
+                    generateCsrfToken(req, res, {
+                        overwrite: true
+                    });
+
+                    console.log("login successful");
+
+                    if (
+                        user.mustChangePassword === true &&
+                        user.role !== "student"
+                    ) {
+                        return res.redirect("/change-password");
+                    }
+
+                    if (user.role === "student") {
+                        return res.redirect("/student/dashboard");
+
+                    } else if (user.role === "floor_coordinator") {
+                        return res.redirect(
+                            "/floor-coordinator/dashboard"
+                        );
+
+                    } else if (user.role === "hostel_warden") {
+                        return res.redirect(
+                            "/hostel-warden/dashboard"
+                        );
+
+                    } else if (user.role === "chief_warden") {
+                        return res.redirect(
+                            "/chief-warden/dashboard"
+                        );
+
+                    } else {
+                        return res.send("Invalid user role");
+                    }
+
+                });
+
+            } else {
+
+                res.send("Invalid username/email/student ID or password");
+
+            }
+
+        })
+
+        .catch((err) => {
+
+            console.log(err);
+            res.send("Something went wrong");
+
+        });
+
+    })
+
+    .catch((err) => {
+
+        console.log(err);
+        res.send("Something went wrong");
+
+    });
+
+});
+
+app.get("/change-password", (req, res) => {
+
+    if (!req.session.user) {
+        return res.redirect("/login");
+    }
+
+    res.render("change-password");
+
+});
+
+app.post("/change-password", async (req, res) => {
+
+    if (!req.session.user) {
+        return res.redirect("/login");
+    }
+
+    try {
+
+        const {
+            currentPassword,
+            newPassword,
+            confirmPassword
+        } = req.body;
+
+        if (
+            !currentPassword ||
+            !newPassword ||
+            !confirmPassword
+        ) {
+            return res.send("All password fields are required");
+        }
+
+        if (newPassword !== confirmPassword) {
+            return res.send("New passwords do not match");
+        }
+
+        if (newPassword.length < 8) {
+            return res.send(
+                "New password must be at least 8 characters"
+            );
+        }
+
+        const user = await User.findById(
+            req.session.user.id
+        );
+
+        if (!user) {
+            return res.redirect("/login");
+        }
+
+        const passwordMatches = await bcrypt.compare(
+            currentPassword,
+            user.password
+        );
+
+        if (!passwordMatches) {
+            return res.send("Current password is incorrect");
+        }
+
+        const hashedPassword = await bcrypt.hash(
+            newPassword,
+            12
+        );
+
+        user.password = hashedPassword;
+        user.mustChangePassword = false;
+
+        await user.save();
+
+        req.session.user.mustChangePassword = false;
+
+        res.redirect("/");
+
+    } catch (err) {
+
+        console.log(err);
+        res.status(500).send("Something went wrong");
+
+    }
+
+});
+
+app.get("/logout", (req, res) => {
+
+    req.session.destroy((err) => {
+
+        if (err) {
+            console.log(err);
+            return res.send("Logout failed");
+        }
+
+        res.redirect("/login");
+
+    });
+
+});
+
+app.get(
+    "/student/dashboard",
+    isStudent,
+    async (req, res) => {
+
+        try {
+
+            const complaints = await Complaint.find({
+                student: req.session.user.id
+            });
+
+            const complaintCount = complaints.length;
+
+            res.render("student-dashboard.ejs", {
+                user: req.session.user,
+                complaints: complaints,
+                complaintCount: complaintCount
+            });
+
+        } catch (err) {
+
+            console.log(err);
+            res.send("Something went wrong");
+
+        }
+
+    }
+);
+
+app.get("/complaints/new", isStudent, (req, res) => {
+
+    res.render("new-complaint.ejs", {
+        user: req.session.user
+    });
+
+});
+
+app.post(
+    "/complaints",
+    isStudent,
+    async (req, res) => {
+
+        try {
+
+            const {
+                category,
+                title,
+                description
+            } = req.body;
+
+            const allowedCategories = [
+                "Electrical",
+                "Plumbing",
+                "Cleaning",
+                "Food",
+                "Internet",
+                "Furniture",
+                "Other"
+            ];
+
+            if (!allowedCategories.includes(category)) {
+                return res.status(400).send(
+                    "Invalid complaint category"
+                );
+            }
+
+            if (
+                !title ||
+                title.trim().length < 3 ||
+                title.trim().length > 100
+            ) {
+                return res.status(400).send(
+                    "Title must be between 3 and 100 characters"
+                );
+            }
+
+            if (
+                !description ||
+                description.trim().length < 10 ||
+                description.trim().length > 1000
+            ) {
+                return res.status(400).send(
+                    "Description must be between 10 and 1000 characters"
+                );
+            }
+
+            const newComplaint = new Complaint({
+                student: req.session.user.id,
+                studentName: req.session.user.name,
+                roomNumber: req.session.user.roomNumber,
+                category: category,
+                title: title.trim(),
+                description: description.trim()
+            });
+
+            await newComplaint.save();
+
+            console.log("complaint was saved");
+
+            res.redirect("/student/dashboard");
+
+        } catch (err) {
+
+            console.log(err);
+            res.send("Something went wrong");
+
+        }
+
+    }
+);
+
+app.get(
+    "/floor-coordinator/dashboard",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const floor = req.session.user.assignedFloor;
+
+            const complaints = await Complaint.find({
+                roomNumber: {
+                    $regex: "^" + floor
+                }
+            }).sort({
+                createdAt: -1
+            });
+
+            const complaintCount = complaints.length;
+
+            const pendingCount = complaints.filter(
+                (complaint) => {
+                    return complaint.status === "Pending";
+                }
+            ).length;
+
+            res.render(
+                "floor-coordinator-dashboard.ejs",
+                {
+                    user: req.session.user,
+                    complaints: complaints,
+                    complaintCount: complaintCount,
+                    pendingCount: pendingCount
+                }
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.send("Something went wrong");
+
+        }
+
+    }
+);
+
+app.get(
+    "/floor-coordinator/complaints/:id",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const floor = req.session.user.assignedFloor;
+
+            const complaint = await Complaint.findOne({
+                _id: req.params.id,
+                roomNumber: {
+                    $regex: "^" + floor
+                }
+            });
+
+            if (!complaint) {
+                return res.status(404).send(
+                    "Complaint not found"
+                );
+            }
+
+            res.render(
+                "floor-coordinator-complaint.ejs",
+                {
+                    user: req.session.user,
+                    complaint: complaint
+                }
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.status(500).send(
+                "Something went wrong"
+            );
+
+        }
+
+    }
+);
+
+app.post(
+    "/floor-coordinator/complaints/:id/status",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const floor = req.session.user.assignedFloor;
+
+            const {
+                status
+            } = req.body;
+
+            const allowedStatuses = [
+                "Pending",
+                "In Progress",
+                "Resolved"
+            ];
+
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).send(
+                    "Invalid status"
+                );
+            }
+
+            const complaint = await Complaint.findOne({
+                _id: req.params.id,
+                roomNumber: {
+                    $regex: "^" + floor
+                }
+            });
+
+            if (!complaint) {
+                return res.status(404).send(
+                    "Complaint not found"
+                );
+            }
+
+            complaint.status = status;
+
+            await complaint.save();
+
+            res.redirect(
+                "/floor-coordinator/complaints/" +
+                req.params.id
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.status(500).send(
+                "Something went wrong"
+            );
+
+        }
+
+    }
+);
+
+app.get(
+    "/hostel-warden/dashboard",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const complaints = await Complaint.find({})
+                .sort({
+                    createdAt: -1
+                });
+
+            const complaintCount = complaints.length;
+
+            const pendingCount = complaints.filter(
+                (complaint) => {
+                    return complaint.status === "Pending";
+                }
+            ).length;
+
+            const inProgressCount = complaints.filter(
+                (complaint) => {
+                    return complaint.status === "In Progress";
+                }
+            ).length;
+
+            const resolvedCount = complaints.filter(
+                (complaint) => {
+                    return complaint.status === "Resolved";
+                }
+            ).length;
+
+            res.render(
+                "hostel-warden-dashboard.ejs",
+                {
+                    user: req.session.user,
+                    complaints: complaints,
+                    complaintCount: complaintCount,
+                    pendingCount: pendingCount,
+                    inProgressCount: inProgressCount,
+                    resolvedCount: resolvedCount
+                }
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.send("Something went wrong");
+
+        }
+
+    }
+);
+
+app.get(
+    "/hostel-warden/complaints/:id",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const complaint = await Complaint.findById(
+                req.params.id
+            );
+
+            if (!complaint) {
+                return res.status(404).send(
+                    "Complaint not found"
+                );
+            }
+
+            res.render(
+                "hostel-warden-complaint.ejs",
+                {
+                    user: req.session.user,
+                    complaint: complaint
+                }
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.status(500).send(
+                "Something went wrong"
+            );
+
+        }
+
+    }
+);
+
+app.post(
+    "/hostel-warden/complaints/:id/status",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const {
+                status
+            } = req.body;
+
+            const allowedStatuses = [
+                "Pending",
+                "In Progress",
+                "Resolved"
+            ];
+
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).send(
+                    "Invalid status"
+                );
+            }
+
+            const complaint = await Complaint.findById(
+                req.params.id
+            );
+
+            if (!complaint) {
+                return res.status(404).send(
+                    "Complaint not found"
+                );
+            }
+
+            await Complaint.findByIdAndUpdate(
+                req.params.id,
+                {
+                    status: status
+                }
+            );
+
+            res.redirect(
+                "/hostel-warden/complaints/" +
+                req.params.id
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.status(500).send(
+                "Something went wrong"
+            );
+
+        }
+
+    }
+);
+
+app.get(
+    "/chief-warden/dashboard",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "chief_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const complaints = await Complaint.find({})
+                .sort({
+                    createdAt: -1
+                });
+
+            const complaintCount = complaints.length;
+
+            const pendingCount = complaints.filter(
+                (complaint) => {
+                    return complaint.status === "Pending";
+                }
+            ).length;
+
+            const inProgressCount = complaints.filter(
+                (complaint) => {
+                    return complaint.status === "In Progress";
+                }
+            ).length;
+
+            const resolvedCount = complaints.filter(
+                (complaint) => {
+                    return complaint.status === "Resolved";
+                }
+            ).length;
+
+            res.render(
+                "chief-warden-dashboard.ejs",
+                {
+                    user: req.session.user,
+                    complaints: complaints,
+                    complaintCount: complaintCount,
+                    pendingCount: pendingCount,
+                    inProgressCount: inProgressCount,
+                    resolvedCount: resolvedCount
+                }
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.send("Something went wrong");
+
+        }
+
+    }
+);
+
+app.get(
+    "/chief-warden/complaints/:id",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "chief_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const complaint = await Complaint.findById(
+                req.params.id
+            );
+
+            if (!complaint) {
+                return res.status(404).send(
+                    "Complaint not found"
+                );
+            }
+
+            res.render(
+                "chief-warden-complaint.ejs",
+                {
+                    user: req.session.user,
+                    complaint: complaint
+                }
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.status(500).send(
+                "Something went wrong"
+            );
+
+        }
+
+    }
+);
+
+app.post(
+    "/chief-warden/complaints/:id/status",
+    mustChangePassword,
+    async (req, res) => {
+
+        if (!req.session.user) {
+            return res.redirect("/login");
+        }
+
+        if (req.session.user.role !== "chief_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+
+            const {
+                status
+            } = req.body;
+
+            const allowedStatuses = [
+                "Pending",
+                "In Progress",
+                "Resolved"
+            ];
+
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).send(
+                    "Invalid status"
+                );
+            }
+
+            const complaint = await Complaint.findById(
+                req.params.id
+            );
+
+            if (!complaint) {
+                return res.status(404).send(
+                    "Complaint not found"
+                );
+            }
+
+            await Complaint.findByIdAndUpdate(
+                req.params.id,
+                {
+                    status: status
+                }
+            );
+
+            res.redirect(
+                "/chief-warden/complaints/" +
+                req.params.id
+            );
+
+        } catch (err) {
+
+            console.log(err);
+            res.status(500).send(
+                "Something went wrong"
+            );
+
+        }
+
+    }
+);
