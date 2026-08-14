@@ -161,6 +161,13 @@ app.use(session({
     }
 }));
 
+app.use((req, res, next) => {
+    console.log("SESSION ID:", req.sessionID);
+    console.log("SESSION:", req.session);
+    console.log("COOKIES:", req.headers.cookie);
+    next();
+});
+
 const {
     generateCsrfToken,
     doubleCsrfProtection
