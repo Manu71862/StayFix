@@ -176,7 +176,9 @@ const {
 });
 
 app.use((req, res, next) => {
-    res.locals.csrfToken = generateCsrfToken(req, res);
+    if (req.method === "GET") {
+        res.locals.csrfToken = generateCsrfToken(req, res);
+    }
     next();
 });
 
