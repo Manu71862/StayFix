@@ -6,14 +6,14 @@
   "author": "Balija Manohar",
   "type": "commonjs",
   "main": "app.js",
-
   "scripts": {
     "start": "node app.js",
     "test": "echo \"Error: no test specified\" && exit 1"
-},
-
+  },
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "bootstrap": "^5.3.8",
+    "bootstrap-icons": "^1.13.1",
     "connect-mongo": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "csrf-csrf": "^4.0.3",
