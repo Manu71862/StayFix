@@ -14,6 +14,8 @@ const mongoose = require("mongoose");
 const path = require("path");
 const methodOverride = require("method-override");
 const bcrypt = require("bcrypt");
+const crypto = require("crypto")
+const brevo = require("@getbrevo/brevo");
 const User = require("./models/user.js");
 const Complaint = require("./models/complaints.js");
 const Room = require("./models/Room");
@@ -21,6 +23,98 @@ const session = require("express-session");
 const rateLimit = require("express-rate-limit");
 const cookieParser = require("cookie-parser");
 const { doubleCsrf } = require("csrf-csrf");
+
+// =====================================================
+// BREVO CONFIGURATION
+// =====================================================
+
+const brevoClient = new brevo.TransactionalEmailsApi();
+
+brevoClient.authentications.apiKey.apiKey =
+    process.env.BREVO_API_KEY;
+
+
+// =====================================================
+// SEND PASSWORD RESET CODE
+// =====================================================
+
+async function sendResetCode(email, resetCode) {
+
+    const emailData = new brevo.SendSmtpEmail();
+
+    emailData.sender = {
+        name: process.env.BREVO_SENDER_NAME,
+        email: process.env.BREVO_SENDER_EMAIL
+    };
+
+    emailData.to = [
+        {
+            email: email
+        }
+    ];
+
+    emailData.subject = "Password Reset Verification Code";
+
+    emailData.htmlContent = `
+        <!DOCTYPE html>
+
+        <html>
+
+        <body style="
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+            padding: 30px;
+        ">
+
+            <div style="
+                max-width: 500px;
+                margin: auto;
+                background: white;
+                padding: 30px;
+                border-radius: 12px;
+            ">
+
+                <h2>Password Reset</h2>
+
+                <p>
+                    You requested to reset your password.
+                </p>
+
+                <p>
+                    Your verification code is:
+                </p>
+
+                <div style="
+                    font-size: 32px;
+                    font-weight: bold;
+                    letter-spacing: 8px;
+                    text-align: center;
+                    padding: 20px;
+                    margin: 20px 0;
+                    background-color: #f1f1f1;
+                    border-radius: 8px;
+                ">
+                    ${resetCode}
+                </div>
+
+                <p>
+                    This code will expire in 10 minutes.
+                </p>
+
+                <p>
+                    If you did not request a password reset,
+                    you can safely ignore this email.
+                </p>
+
+            </div>
+
+        </body>
+
+        </html>
+    `;
+
+    await brevoClient.sendTransacEmail(emailData);
+}
 
 app.use(
     helmet({
@@ -234,7 +328,7 @@ async function startServer() {
     }
 }
 
-startServer();
+
 
 app.use(session({
     secret: process.env.SESSION_SECRET,
@@ -254,6 +348,8 @@ app.use(session({
         maxAge: 1000 * 60 * 60
     }
 }));
+
+startServer();
 
 app.use((req, res, next) => {
     console.log("SESSION ID:", req.sessionID);
@@ -789,13 +885,329 @@ app.post("/login", loginLimiter, (req, res) => {
 
 });
 
+app.get("/forgot-password", (req, res) => {
+
+    res.render("forgot-password", {
+        csrfToken: res.locals.csrfToken
+    });
+
+});
+
+app.post("/forgot-password", async (req, res) => {
+
+    try {
+
+        const {
+            email
+        } = req.body;
+
+
+        // Check email
+        if (!email) {
+
+            return res.send(
+                "Email is required"
+            );
+
+        }
+
+
+        // Find user
+        const user = await User.findOne({
+            email: email.trim().toLowerCase()
+        });
+
+
+        if (!user) {
+
+            return res.send(
+                "No account found with that email"
+            );
+
+        }
+
+
+        // Generate secure 6-digit verification code
+        const resetCode = crypto
+            .randomInt(100000, 1000000)
+            .toString();
+
+
+        // Hash the code before storing it
+        const resetCodeHash =
+            await bcrypt.hash(
+                resetCode,
+                12
+            );
+
+
+        // Save reset code
+        user.resetCodeHash = resetCodeHash;
+
+        user.resetCodeExpires =
+            new Date(
+                Date.now() + 10 * 60 * 1000
+            );
+
+        user.resetCodeAttempts = 0;
+
+        await user.save();
+
+
+        // Save user ID in session
+        req.session.passwordResetUserId =
+            user._id.toString();
+
+
+        // Make sure verification is not already active
+        req.session.passwordResetVerified =
+            false;
+
+
+        // Send the code using Brevo
+        await sendResetCode(
+            user.email,
+            resetCode
+        );
+
+
+        console.log(
+            "Password reset code sent to:",
+            user.email
+        );
+
+
+        // Go to verification page
+        res.redirect(
+            "/verify-reset-code"
+        );
+
+
+    } catch (err) {
+
+        console.error(
+            "Forgot password / Brevo error:",
+            err
+        );
+
+        res.status(500).send(
+            "Something went wrong while sending the verification code"
+        );
+
+    }
+
+});
+
+
+app.get("/verify-reset-code", (req, res) => {
+
+    if (!req.session.passwordResetUserId) {
+        return res.redirect("/forgot-password");
+    }
+
+    res.render("verify-reset-code", {
+        csrfToken: res.locals.csrfToken
+    });
+
+});
+
+
+app.post("/verify-reset-code", async (req, res) => {
+
+    try {
+
+        if (!req.session.passwordResetUserId) {
+            return res.redirect("/forgot-password");
+        }
+
+        const {
+            code
+        } = req.body;
+
+        if (!code) {
+            return res.send(
+                "Verification code is required"
+            );
+        }
+
+        const user = await User.findById(
+            req.session.passwordResetUserId
+        );
+
+        if (!user) {
+            return res.redirect("/forgot-password");
+        }
+
+        if (
+            !user.resetCodeHash ||
+            !user.resetCodeExpires
+        ) {
+            return res.send(
+                "No active verification code"
+            );
+        }
+
+        if (
+            user.resetCodeExpires.getTime() <
+            Date.now()
+        ) {
+
+            user.resetCodeHash = undefined;
+            user.resetCodeExpires = undefined;
+            user.resetCodeAttempts = 0;
+
+            await user.save();
+
+            return res.send(
+                "Verification code has expired"
+            );
+        }
+
+        if (user.resetCodeAttempts >= 5) {
+            return res.send(
+                "Too many incorrect attempts. Please request a new code."
+            );
+        }
+
+        const codeMatches = await bcrypt.compare(
+            code.trim(),
+            user.resetCodeHash
+        );
+
+        if (!codeMatches) {
+
+            user.resetCodeAttempts += 1;
+
+            await user.save();
+
+            return res.send(
+                "Incorrect verification code"
+            );
+        }
+
+        user.resetCodeHash = undefined;
+        user.resetCodeExpires = undefined;
+        user.resetCodeAttempts = 0;
+
+        await user.save();
+
+        req.session.passwordResetVerified = true;
+
+        res.redirect("/reset-password");
+
+    } catch (err) {
+
+        console.log(err);
+        res.status(500).send(
+            "Something went wrong"
+        );
+
+    }
+
+});
+
+app.get("/reset-password", (req, res) => {
+
+    if (
+        !req.session.passwordResetUserId ||
+        !req.session.passwordResetVerified
+    ) {
+        return res.redirect("/forgot-password");
+    }
+
+    res.render("change-password", {
+        resetMode: true,
+        csrfToken: res.locals.csrfToken
+    });
+
+});
+
+app.post("/reset-password", async (req, res) => {
+
+    try {
+
+        if (
+            !req.session.passwordResetUserId ||
+            !req.session.passwordResetVerified
+        ) {
+            return res.redirect("/forgot-password");
+        }
+
+        const {
+            newPassword,
+            confirmPassword
+        } = req.body;
+
+        if (
+            !newPassword ||
+            !confirmPassword
+        ) {
+            return res.send(
+                "All password fields are required"
+            );
+        }
+
+        if (newPassword !== confirmPassword) {
+            return res.send(
+                "New passwords do not match"
+            );
+        }
+
+        if (newPassword.length < 8) {
+            return res.send(
+                "New password must be at least 8 characters"
+            );
+        }
+
+        const user = await User.findById(
+            req.session.passwordResetUserId
+        );
+
+        if (!user) {
+            return res.redirect("/forgot-password");
+        }
+
+        const hashedPassword = await bcrypt.hash(
+            newPassword,
+            12
+        );
+
+        user.password = hashedPassword;
+        user.mustChangePassword = false;
+
+        await user.save();
+
+        req.session.destroy((err) => {
+
+            if (err) {
+                console.log(err);
+            }
+
+            res.redirect("/login");
+
+        });
+
+    } catch (err) {
+
+        console.log(err);
+        res.status(500).send(
+            "Something went wrong"
+        );
+
+    }
+
+});
+
 app.get("/change-password", (req, res) => {
 
     if (!req.session.user) {
         return res.redirect("/login");
     }
 
-    res.render("change-password");
+    res.render("change-password", {
+        resetMode: false,
+        csrfToken: res.locals.csrfToken
+    });
 
 });
 
@@ -1012,9 +1424,11 @@ app.get(
 
         try {
 
+            const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
 
             const complaints = await Complaint.find({
+                hostel: hostel,
                 roomNumber: {
                     $regex: "^" + floor
                 }
@@ -1049,7 +1463,6 @@ app.get(
 
     }
 );
-
 app.get(
     "/floor-coordinator/complaints/:id",
     mustChangePassword,
@@ -1065,10 +1478,12 @@ app.get(
 
         try {
 
+            const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
 
             const complaint = await Complaint.findOne({
                 _id: req.params.id,
+                hostel: hostel,
                 roomNumber: {
                     $regex: "^" + floor
                 }
@@ -1115,6 +1530,7 @@ app.post(
 
         try {
 
+            const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
 
             const {
@@ -1135,6 +1551,7 @@ app.post(
 
             const complaint = await Complaint.findOne({
                 _id: req.params.id,
+                hostel: hostel,
                 roomNumber: {
                     $regex: "^" + floor
                 }

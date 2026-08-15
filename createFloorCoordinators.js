@@ -29,26 +29,61 @@ async function createFloorCoordinators() {
             12
         );
 
+        const coordinators = [];
+
         for (let floor = 1; floor <= 9; floor++) {
 
-            const username = "floor" + floor;
-            const email = "floor" + floor + "@stayfix.com";
+            coordinators.push({
+                name: "MVHR Floor Coordinator " + floor,
+                username: "mvhr_floor" + floor,
+                email: "mvhr.floor" + floor + "@stayfix.com",
+                hostel: "MVHR Hostel",
+                assignedFloor: String(floor)
+            });
+
+        }
+
+        for (let floor = 1; floor <= 3; floor++) {
+
+            coordinators.push({
+                name: "SRK Floor Coordinator " + floor,
+                username: "srk_floor" + floor,
+                email: "srk.floor" + floor + "@stayfix.com",
+                hostel: "SRK Hostel",
+                assignedFloor: String(floor)
+            });
+
+        }
+
+        for (let floor = 1; floor <= 4; floor++) {
+
+            coordinators.push({
+                name: "Kalpana Chawla Floor Coordinator " + floor,
+                username: "kc_floor" + floor,
+                email: "kc.floor" + floor + "@stayfix.com",
+                hostel: "Kalpana Chawla Hostel",
+                assignedFloor: String(floor)
+            });
+
+        }
+
+        for (const coordinator of coordinators) {
 
             const existingUser = await User.findOne({
                 $or: [
                     {
-                        username: username
+                        username: coordinator.username
                     },
                     {
-                        email: email
+                        email: coordinator.email
                     }
                 ]
             });
 
             if (existingUser) {
+
                 console.log(
-                    "Floor Coordinator " +
-                    floor +
+                    coordinator.name +
                     " already exists"
                 );
 
@@ -56,23 +91,28 @@ async function createFloorCoordinators() {
             }
 
             const newUser = new User({
-                name: "Floor Coordinator " + floor,
-                username: username,
-                email: email,
+                name: coordinator.name,
+                username: coordinator.username,
+                email: coordinator.email,
                 password: hashedPassword,
                 role: "floor_coordinator",
-                assignedFloor: String(floor),
+                hostel: coordinator.hostel,
+                assignedFloor: coordinator.assignedFloor,
                 mustChangePassword: true
             });
 
             await newUser.save();
 
             console.log(
-                "Floor Coordinator " +
-                floor +
-                " created"
+                coordinator.name +
+                " created - " +
+                coordinator.hostel +
+                " - Floor " +
+                coordinator.assignedFloor
             );
         }
+
+        console.log("Floor Coordinator setup completed");
 
     } catch (err) {
 

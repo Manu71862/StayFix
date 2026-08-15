@@ -66,6 +66,19 @@ const userSchema = new mongoose.Schema({
     mustChangePassword: {
         type: Boolean,
         default: false
+    },
+
+    resetCodeHash: {
+        type: String
+    },
+
+    resetCodeExpires: {
+        type: Date
+    },
+
+    resetCodeAttempts: {
+        type: Number,
+        default: 0
     }
 });
 
