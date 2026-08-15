@@ -12,6 +12,16 @@ const complaintSchema = new mongoose.Schema({
         required: true
     },
 
+    hostel: {
+        type: String,
+        required: true,
+        enum: [
+            "MVHR Hostel",
+            "SRK Hostel",
+            "Kalpana Chawla Hostel"
+        ]
+    },
+
     roomNumber: {
         type: String,
         required: true
@@ -59,6 +69,7 @@ const complaintSchema = new mongoose.Schema({
 });
 
 complaintSchema.index({ student: 1 });
+complaintSchema.index({ hostel: 1, roomNumber: 1 });
 complaintSchema.index({ status: 1, createdAt: -1 });
 
 const Complaint = mongoose.model("Complaint", complaintSchema);

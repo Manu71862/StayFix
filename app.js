@@ -716,6 +716,7 @@ app.post("/login", loginLimiter, (req, res) => {
                         username: user.username,
                         role: user.role,
                         studentId: user.studentId,
+                        hostel:user.hostel,
                         roomNumber: user.roomNumber,
                         assignedFloor: user.assignedFloor,
                         mustChangePassword: user.mustChangePassword
@@ -917,7 +918,6 @@ app.get("/complaints/new", isStudent, (req, res) => {
     });
 
 });
-
 app.post(
     "/complaints",
     isStudent,
@@ -970,6 +970,7 @@ app.post(
             const newComplaint = new Complaint({
                 student: req.session.user.id,
                 studentName: req.session.user.name,
+                hostel: req.session.user.hostel,
                 roomNumber: req.session.user.roomNumber,
                 category: category,
                 title: title.trim(),
