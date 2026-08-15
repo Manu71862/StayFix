@@ -17,18 +17,15 @@ document.addEventListener("DOMContentLoaded", () => {
                 const fullRoomNumber =
                     roomNumber + "-" + wing;
 
-                const count =
-                    roomCounts[fullRoomNumber] || 0;
+                const count = roomCounts[fullRoomNumber] || 0;
 
-                const option =
-                    document.createElement("option");
+                const option = document.createElement("option");
 
                 option.value = fullRoomNumber;
 
                 if (count >= 3) {
                     option.textContent =
                         fullRoomNumber + " — FULL";
-
                     option.disabled = true;
                 } else {
                     const available = 3 - count;
@@ -46,4 +43,12 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         }
     }
+
+    new TomSelect("#roomNumber", {
+        create: false,
+        maxOptions: null,
+        placeholder: "Search your room...",
+        searchField: ["value", "text"],
+        allowEmptyOption: false
+    });
 });
