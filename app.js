@@ -312,7 +312,6 @@ function mustChangePassword(req, res, next) {
 app.get("/", (req, res) => {
     res.render("home");
 });
-
 app.get("/login", async (req, res) => {
     try {
         req.session.loginPage = true;
@@ -324,7 +323,12 @@ app.get("/login", async (req, res) => {
             });
         });
 
-        res.render("login");
+        const csrfToken = generateCsrfToken(req, res);
+
+        res.render("login", {
+            csrfToken: csrfToken
+        });
+
     } catch (err) {
         console.log(err);
         res.status(500).send("Something went wrong");
