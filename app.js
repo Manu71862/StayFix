@@ -15,7 +15,6 @@ const path = require("path");
 const methodOverride = require("method-override");
 const bcrypt = require("bcrypt");
 const crypto = require("crypto")
-const brevo = require("@getbrevo/brevo");
 const User = require("./models/user.js");
 const Complaint = require("./models/complaints.js");
 const Room = require("./models/Room");
@@ -27,11 +26,15 @@ const { doubleCsrf } = require("csrf-csrf");
 // =====================================================
 // BREVO CONFIGURATION
 // =====================================================
+// =====================================================
+// BREVO CONFIGURATION
+// =====================================================
 
-const brevoClient = new brevo.TransactionalEmailsApi();
+const { BrevoClient } = require("@getbrevo/brevo");
 
-brevoClient.authentications.apiKey.apiKey =
-    process.env.BREVO_API_KEY;
+const brevoClient = new BrevoClient({
+    apiKey: process.env.BREVO_API_KEY
+});
 
 
 // =====================================================
@@ -40,80 +43,80 @@ brevoClient.authentications.apiKey.apiKey =
 
 async function sendResetCode(email, resetCode) {
 
-    const emailData = new brevo.SendSmtpEmail();
+    await brevoClient.transactionalEmails.sendTransacEmail({
 
-    emailData.sender = {
-        name: process.env.BREVO_SENDER_NAME,
-        email: process.env.BREVO_SENDER_EMAIL
-    };
+        sender: {
+            name: process.env.BREVO_SENDER_NAME,
+            email: process.env.BREVO_SENDER_EMAIL
+        },
 
-    emailData.to = [
-        {
-            email: email
-        }
-    ];
+        to: [
+            {
+                email: email
+            }
+        ],
 
-    emailData.subject = "Password Reset Verification Code";
+        subject: "Password Reset Verification Code",
 
-    emailData.htmlContent = `
-        <!DOCTYPE html>
+        htmlContent: `
+            <!DOCTYPE html>
 
-        <html>
+            <html>
 
-        <body style="
-            font-family: Arial, sans-serif;
-            background-color: #f5f5f5;
-            padding: 30px;
-        ">
-
-            <div style="
-                max-width: 500px;
-                margin: auto;
-                background: white;
+            <body style="
+                font-family: Arial, sans-serif;
+                background-color: #f5f5f5;
                 padding: 30px;
-                border-radius: 12px;
             ">
 
-                <h2>Password Reset</h2>
-
-                <p>
-                    You requested to reset your password.
-                </p>
-
-                <p>
-                    Your verification code is:
-                </p>
-
                 <div style="
-                    font-size: 32px;
-                    font-weight: bold;
-                    letter-spacing: 8px;
-                    text-align: center;
-                    padding: 20px;
-                    margin: 20px 0;
-                    background-color: #f1f1f1;
-                    border-radius: 8px;
+                    max-width: 500px;
+                    margin: auto;
+                    background: white;
+                    padding: 30px;
+                    border-radius: 12px;
                 ">
-                    ${resetCode}
+
+                    <h2>Password Reset</h2>
+
+                    <p>
+                        You requested to reset your StayFix password.
+                    </p>
+
+                    <p>
+                        Your verification code is:
+                    </p>
+
+                    <div style="
+                        font-size: 32px;
+                        font-weight: bold;
+                        letter-spacing: 8px;
+                        text-align: center;
+                        padding: 20px;
+                        margin: 20px 0;
+                        background-color: #f1f1f1;
+                        border-radius: 8px;
+                    ">
+                        ${resetCode}
+                    </div>
+
+                    <p>
+                        This code will expire in 10 minutes.
+                    </p>
+
+                    <p>
+                        If you did not request a password reset,
+                        you can safely ignore this email.
+                    </p>
+
                 </div>
 
-                <p>
-                    This code will expire in 10 minutes.
-                </p>
+            </body>
 
-                <p>
-                    If you did not request a password reset,
-                    you can safely ignore this email.
-                </p>
+            </html>
+        `
+    });
 
-            </div>
-
-        </body>
-
-        </html>
-    `;
-
-    await brevoClient.sendTransacEmail(emailData);
 }
 
 app.use(
@@ -351,12 +354,6 @@ app.use(session({
 
 startServer();
 
-app.use((req, res, next) => {
-    console.log("SESSION ID:", req.sessionID);
-    console.log("SESSION:", req.session);
-    console.log("COOKIES:", req.headers.cookie);
-    next();
-});
 const {
     generateCsrfToken,
     doubleCsrfProtection
