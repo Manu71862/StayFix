@@ -28,9 +28,10 @@ app.use(
             directives: {
                 defaultSrc: ["'self'"],
                 scriptSrc: [
-                    "'self'",
-                    "https://cdn.jsdelivr.net"
-                ],
+    "'self'",
+    "'unsafe-inline'",
+    "https://cdn.jsdelivr.net"
+],
                 styleSrc: [
                     "'self'",
                     "https://cdn.jsdelivr.net",
@@ -1504,3 +1505,55 @@ app.post(
 
     }
 );
+
+app.get("/api/rooms", async (req, res) => {
+
+    try {
+
+        const rooms = await Room.find({
+            hostel: {
+                $in: [
+                    "MVHR Hostel",
+                    "SRK Hostel",
+                    "Kalpana Chawla Hostel"
+                ]
+            }
+        })
+        .select("hostel roomNumber occupied")
+        .sort({
+            hostel: 1,
+            roomNumber: 1
+        });
+
+        const roomData = {
+            "MVHR Hostel": [],
+            "SRK Hostel": [],
+            "Kalpana Chawla Hostel": []
+        };
+
+        rooms.forEach(room => {
+
+            if (roomData[room.hostel]) {
+
+                roomData[room.hostel].push({
+                    roomNumber: room.roomNumber,
+                    occupied: room.occupied
+                });
+
+            }
+
+        });
+
+        res.json(roomData);
+
+    } catch (err) {
+
+        console.error("Failed to load rooms:", err);
+
+        res.status(500).json({
+            error: "Failed to load rooms"
+        });
+
+    }
+
+});
