@@ -59,21 +59,73 @@ app.use(cookieParser());
 app.use(methodOverride("_method"));
 
 async function initializeRooms() {
+
     const rooms = [];
 
+    // MVHR Hostel
+    // 9 floors × 16 rooms × 2 wings
     for (let floor = 1; floor <= 9; floor++) {
+
         for (let room = 1; room <= 16; room++) {
-            for (let section of ["A", "B"]) {
-                const roomNumber = `${floor}${String(room).padStart(2, "0")}-${section}`;
+
+            const roomNumber =
+                `${floor}${String(room).padStart(2, "0")}`;
+
+            for (const section of ["A", "B"]) {
 
                 rooms.push({
-                    roomNumber: roomNumber
+                    hostel: "MVHR Hostel",
+                    roomNumber: `${roomNumber}-${section}`
                 });
+
             }
         }
     }
 
+
+    // SRK Hostel
+    // 3 floors × 16 rooms × 1 wing
+    for (let floor = 1; floor <= 3; floor++) {
+
+        for (let room = 1; room <= 16; room++) {
+
+            const roomNumber =
+                `${floor}${String(room).padStart(2, "0")}`;
+
+            rooms.push({
+                hostel: "SRK Hostel",
+                roomNumber: roomNumber
+            });
+
+        }
+    }
+
+
+    // Kalpana Chawla Hostel
+    // 4 floors × 20 rooms × 2 wings
+    for (let floor = 1; floor <= 4; floor++) {
+
+        for (let room = 1; room <= 20; room++) {
+
+            const roomNumber =
+                `${floor}${String(room).padStart(2, "0")}`;
+
+            for (const section of ["A", "B"]) {
+
+                rooms.push({
+                    hostel: "Kalpana Chawla Hostel",
+                    roomNumber: `${roomNumber}-${section}`
+                });
+
+            }
+        }
+    }
+
+
+    // Get current student count for each hostel + room
+    // Existing students without a hostel are treated as MVHR Hostel.
     const studentCounts = await User.aggregate([
+
         {
             $match: {
                 role: "student",
@@ -83,42 +135,82 @@ async function initializeRooms() {
                 }
             }
         },
+
         {
             $group: {
-                _id: "$roomNumber",
+                _id: {
+                    hostel: {
+                        $ifNull: ["$hostel", "MVHR Hostel"]
+                    },
+                    roomNumber: "$roomNumber"
+                },
+
                 count: {
                     $sum: 1
                 }
             }
         }
+
     ]);
+
 
     const countMap = {};
 
-    studentCounts.forEach((room) => {
-        countMap[room._id] = room.count;
+
+    studentCounts.forEach(room => {
+
+        const key =
+            `${room._id.hostel}|${room._id.roomNumber}`;
+
+        countMap[key] = room.count;
+
     });
 
-    const operations = rooms.map((room) => ({
-        updateOne: {
-            filter: {
-                roomNumber: room.roomNumber
-            },
-            update: {
-                $setOnInsert: {
+
+    // Create missing rooms and update occupancy
+    const operations = rooms.map(room => {
+
+        const key =
+            `${room.hostel}|${room.roomNumber}`;
+
+        const occupied =
+            Math.min(countMap[key] || 0, 3);
+
+        return {
+            updateOne: {
+
+                filter: {
+                    hostel: room.hostel,
                     roomNumber: room.roomNumber
                 },
-                $set: {
-                    occupied: Math.min(countMap[room.roomNumber] || 0, 3)
-                }
-            },
-            upsert: true
-        }
-    }));
+
+                update: {
+
+                    $setOnInsert: {
+                        hostel: room.hostel,
+                        roomNumber: room.roomNumber
+                    },
+
+                    $set: {
+                        occupied: occupied
+                    }
+
+                },
+
+                upsert: true
+            }
+        };
+
+    });
+
 
     await Room.bulkWrite(operations);
 
-    console.log("Room data initialized");
+
+    console.log(
+        `${rooms.length} room records initialized`
+    );
+
 }
 
 const port = process.env.PORT || 3000;
@@ -239,160 +331,325 @@ app.get("/login", async (req, res) => {
 });
 
 app.get("/register", async (req, res) => {
+
     try {
+
         if (!req.session.registerPage) {
+
             req.session.registerPage = true;
+
             await new Promise((resolve, reject) => {
+
                 req.session.save(err => {
-                    if (err) reject(err);
-                    else resolve();
+
+                    if (err) {
+                        reject(err);
+                    } else {
+                        resolve();
+                    }
+
                 });
+
             });
         }
 
-        const students = await User.find({
-            role: "student"
-        }).select("roomNumber");
-
-        const roomCounts = {};
-
-        students.forEach((student) => {
-            if (student.roomNumber) {
-                if (!roomCounts[student.roomNumber]) {
-                    roomCounts[student.roomNumber] = 0;
-                }
-                roomCounts[student.roomNumber]++;
+        const rooms = await Room.find({
+            hostel: {
+                $in: [
+                    "MVHR Hostel",
+                    "SRK Hostel",
+                    "Kalpana Chawla Hostel"
+                ]
             }
+            })
+            .select("hostel roomNumber occupied")
+            .sort({
+                hostel: 1,
+                roomNumber: 1
+            });
+
+        const roomData = {
+            "MVHR Hostel": [],
+            "SRK Hostel": [],
+            "Kalpana Chawla Hostel": []
+        };
+
+        rooms.forEach(room => {
+
+            if (roomData[room.hostel]) {
+
+                roomData[room.hostel].push({
+                    roomNumber: room.roomNumber,
+                    occupied: room.occupied
+                });
+
+            }
+
         });
 
         res.render("register", {
-            roomCounts: roomCounts
+            roomData: roomData
         });
 
     } catch (err) {
+
         console.log(err);
-        res.send("Something went wrong");
+
+        res.status(500).send(
+            "Something went wrong"
+        );
+
     }
+
 });
+
 
 app.post("/register", async (req, res) => {
 
     try {
 
-        let {
+        const {
             name,
             studentId,
             email,
+            hostel,
             roomNumber,
             username,
             password
         } = req.body;
 
-        const roomPattern = /^[1-9](0[1-9]|1[0-6])-[AB]$/;
 
-        if (!roomPattern.test(roomNumber)) {
-            return res.status(400).send("Invalid room number");
+        const validHostels = [
+            "MVHR Hostel",
+            "SRK Hostel",
+            "Kalpana Chawla Hostel"
+        ];
+
+
+        if (!validHostels.includes(hostel)) {
+
+            return res.status(400).send(
+                "Invalid hostel"
+            );
+
         }
 
+
+        let validRoom = false;
+
+
+        if (hostel === "MVHR Hostel") {
+
+            validRoom =
+                /^[1-9](0[1-9]|1[0-6])-[AB]$/.test(
+                    roomNumber
+                );
+
+        }
+
+
+        else if (hostel === "SRK Hostel") {
+
+            validRoom =
+                /^[1-3](0[1-9]|1[0-6])$/.test(
+                    roomNumber
+                );
+
+        }
+
+
+        else if (hostel === "Kalpana Chawla Hostel") {
+
+            validRoom =
+                /^[1-4](0[1-9]|1[0-9]|20)-[AB]$/.test(
+                    roomNumber
+                );
+
+        }
+
+
+        if (!validRoom) {
+
+            return res.status(400).send(
+                "Invalid room number"
+            );
+
+        }
+
+
         if (!password || password.length < 8) {
-    return res.status(400).send("Password must be at least 8 characters");
-}
+
+            return res.status(400).send(
+                "Password must be at least 8 characters"
+            );
+
+        }
+
 
         const existingUsername = await User.findOne({
             username: username
         });
 
+
         if (existingUsername) {
-            return res.send("Username already exists");
+
+            return res.send(
+                "Username already exists"
+            );
+
         }
+
 
         const existingEmail = await User.findOne({
             email: email
         });
 
+
         if (existingEmail) {
-            return res.send("Email already exists");
+
+            return res.send(
+                "Email already exists"
+            );
+
         }
+
 
         const existingStudentId = await User.findOne({
             studentId: studentId
         });
 
+
         if (existingStudentId) {
-            return res.send("Student ID already exists");
+
+            return res.send(
+                "Student ID already exists"
+            );
+
         }
 
-        const hashedPassword = await bcrypt.hash(password, 10);
+
+        const hashedPassword =
+            await bcrypt.hash(password, 10);
+
 
         const room = await Room.findOneAndUpdate(
+
             {
+                hostel: hostel,
+
                 roomNumber: roomNumber,
+
                 occupied: {
                     $lt: 3
                 }
             },
+
             {
                 $inc: {
                     occupied: 1
                 }
             },
+
             {
                 new: true
             }
+
         );
 
+
         if (!room) {
-            return res.send("This room is already full");
+
+            return res.send(
+                "This room is already full or does not exist"
+            );
+
         }
+
 
         try {
 
             const newUser = new User({
+
                 name: name,
+
                 studentId: studentId,
+
                 email: email,
+
+                hostel: hostel,
+
                 roomNumber: roomNumber,
+
                 username: username,
+
                 password: hashedPassword,
+
                 role: "student",
+
                 mustChangePassword: false
+
             });
+
 
             await newUser.save();
 
-            console.log("student was registered");
+
+            console.log(
+                "Student registered:",
+                username,
+                hostel,
+                roomNumber
+            );
+
 
             res.redirect("/login");
 
+
         } catch (err) {
 
+
             await Room.findOneAndUpdate(
+
                 {
+                    hostel: hostel,
+
                     roomNumber: roomNumber,
+
                     occupied: {
                         $gt: 0
                     }
                 },
+
                 {
                     $inc: {
                         occupied: -1
                     }
                 }
+
             );
 
+
             if (err.code === 11000) {
+
                 return res.status(400).send(
                     "Username, email, or student ID already exists"
                 );
+
             }
 
+
             throw err;
+
         }
+
 
     } catch (err) {
 
         console.log(err);
-        res.status(500).send("Something went wrong");
+
+        res.status(500).send(
+            "Something went wrong"
+        );
 
     }
 

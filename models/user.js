@@ -3,19 +3,23 @@ const mongoose = require("mongoose");
 const userSchema = new mongoose.Schema({
     name: {
         type: String,
-        required: true
+        required: true,
+        trim: true
     },
 
     username: {
         type: String,
         required: true,
-        unique: true
+        unique: true,
+        trim: true
     },
 
     email: {
         type: String,
         required: true,
-        unique: true
+        unique: true,
+        trim: true,
+        lowercase: true
     },
 
     password: {
@@ -25,7 +29,12 @@ const userSchema = new mongoose.Schema({
 
     role: {
         type: String,
-        enum: ["student", "floor_coordinator", "hostel_warden", "chief_warden"],
+        enum: [
+            "student",
+            "floor_coordinator",
+            "hostel_warden",
+            "chief_warden"
+        ],
         default: "student"
     },
 
@@ -36,11 +45,22 @@ const userSchema = new mongoose.Schema({
     studentId: {
         type: String,
         unique: true,
-        sparse: true
+        sparse: true,
+        trim: true
+    },
+
+    hostel: {
+        type: String,
+        enum: [
+            "MVHR Hostel",
+            "SRK Hostel",
+            "Kalpana Chawla Hostel"
+        ]
     },
 
     roomNumber: {
-        type: String
+        type: String,
+        trim: true
     },
 
     mustChangePassword: {
