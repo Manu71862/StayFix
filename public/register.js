@@ -23,6 +23,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         const response = await fetch("/api/rooms", {
             method: "GET",
+            cache: "no-store",
             headers: {
                 "Accept": "application/json"
             }
