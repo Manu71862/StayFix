@@ -1,6 +1,3 @@
-const dns = require("dns");
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
-
 require("dotenv").config();
 
 const express = require("express");
@@ -153,7 +150,6 @@ app.set("view engine", "ejs");
 
 app.use(express.static(path.join(__dirname, "public")));
 app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
 app.use(methodOverride("_method"));
 
 async function initializeRooms() {
@@ -315,7 +311,10 @@ const port = process.env.PORT || 3000;
 
 async function startServer() {
     try {
-        await mongoose.connect(process.env.MONGODB_URI);
+        await mongoose.connect(process.env.MONGODB_URI, {
+            serverSelectionTimeoutMS: 10000,
+            connectTimeoutMS: 10000
+        });
 
         console.log("connection successful");
 
@@ -330,8 +329,6 @@ async function startServer() {
         process.exit(1);
     }
 }
-
-
 
 app.use(session({
     secret: process.env.SESSION_SECRET,
@@ -352,21 +349,29 @@ app.use(session({
     }
 }));
 
-startServer();
 
+
+app.use(cookieParser());
 const {
     generateCsrfToken,
     doubleCsrfProtection
 } = doubleCsrf({
+
     getSecret: () => process.env.SESSION_SECRET,
+
     getSessionIdentifier: (req) => req.sessionID,
-    getCsrfTokenFromRequest: (req) => req.body._csrf,
+
     cookieName: "csrf-token",
+
+    getCsrfTokenFromRequest: (req) => req.body?._csrf,
+
     cookieOptions: {
         httpOnly: true,
         sameSite: "lax",
-        secure: process.env.NODE_ENV === "production"
+        secure: process.env.NODE_ENV === "production",
+        path: "/"
     }
+
 });
 
 app.use((req, res, next) => {
@@ -1976,3 +1981,5 @@ app.get("/api/rooms", async (req, res) => {
     }
 
 });
+
+startServer();
