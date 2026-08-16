@@ -287,6 +287,18 @@
                                                     Resolved
                                                 </span>
 
+                                            <% } else if (complaint.status === "Rejected") { %>
+
+                                                <span class="badge bg-danger-subtle text-danger">
+                                                    Rejected
+                                                </span>
+
+                                            <% } else { %>
+
+                                                <span class="badge bg-secondary-subtle text-secondary">
+                                                    <%= complaint.status %>
+                                                </span>
+
                                             <% } %>
 
                                         </td>

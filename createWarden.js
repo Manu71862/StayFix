@@ -7,7 +7,7 @@ const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 const User = require("./models/user.js");
 
-async function createWarden() {
+async function createWardens() {
 
     try {
 
@@ -24,44 +24,80 @@ async function createWarden() {
             );
         }
 
-        const existingUser = await User.findOne({
-            $or: [
-                {
-                    username: "warden"
-                },
-                {
-                    email: "warden@stayfix.com"
-                }
-            ]
-        });
-
-        if (existingUser) {
-            console.log("Hostel Warden account already exists");
-            return;
-        }
-
         const hashedPassword = await bcrypt.hash(
             temporaryPassword,
             12
         );
 
-        const newUser = new User({
-            name: "Hostel Warden",
-            username: "warden",
-            email: "warden@stayfix.com",
-            password: hashedPassword,
-            role: "hostel_warden",
-            mustChangePassword: true
-        });
+        const wardens = [
+            {
+                name: "MVHR Hostel Warden",
+                username: "mvhr_warden",
+                email: "mvhr.warden@stayfix.com",
+                hostel: "MVHR Hostel"
+            },
+            {
+                name: "SRK Hostel Warden",
+                username: "srk_warden",
+                email: "srk.warden@stayfix.com",
+                hostel: "SRK Hostel"
+            },
+            {
+                name: "Kalpana Chawla Hostel Warden",
+                username: "kc_warden",
+                email: "kc.warden@stayfix.com",
+                hostel: "Kalpana Chawla Hostel"
+            }
+        ];
 
-        await newUser.save();
+        for (const warden of wardens) {
 
-        console.log("Hostel Warden created");
+            const existingUser = await User.findOne({
+                $or: [
+                    {
+                        username: warden.username
+                    },
+                    {
+                        email: warden.email
+                    },
+                    {
+                        role: "hostel_warden",
+                        hostel: warden.hostel
+                    }
+                ]
+            });
+
+            if (existingUser) {
+                console.log(
+                    warden.name + " (" + warden.hostel + ") already exists"
+                );
+                continue;
+            }
+
+            const newUser = new User({
+                name: warden.name,
+                username: warden.username,
+                email: warden.email,
+                password: hashedPassword,
+                role: "hostel_warden",
+                hostel: warden.hostel,
+                mustChangePassword: true
+            });
+
+            await newUser.save();
+
+            console.log(
+                warden.name + " created for " + warden.hostel
+            );
+
+        }
+
+        console.log("Hostel Warden setup completed");
 
     } catch (err) {
 
         console.error(
-            "Failed to create Hostel Warden:",
+            "Failed to create Hostel Wardens:",
             err.message
         );
 
@@ -73,4 +109,4 @@ async function createWarden() {
 
 }
 
-createWarden();
+createWardens();

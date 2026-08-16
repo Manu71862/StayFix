@@ -246,9 +246,27 @@
 
                                 </div>
 
-                                <span class="badge bg-warning text-dark">
-                                    <%= complaint.status %>
-                                </span>
+                                <% if (complaint.status === "Pending") { %>
+                                    <span class="badge bg-warning-subtle text-warning-emphasis">
+                                        Pending
+                                    </span>
+                                <% } else if (complaint.status === "In Progress") { %>
+                                    <span class="badge bg-primary-subtle text-primary">
+                                        In Progress
+                                    </span>
+                                <% } else if (complaint.status === "Resolved") { %>
+                                    <span class="badge bg-success-subtle text-success">
+                                        Resolved
+                                    </span>
+                                <% } else if (complaint.status === "Rejected") { %>
+                                    <span class="badge bg-danger-subtle text-danger">
+                                        Rejected
+                                    </span>
+                                <% } else { %>
+                                    <span class="badge bg-secondary-subtle text-secondary">
+                                        <%= complaint.status %>
+                                    </span>
+                                <% } %>
 
                             </div>
 

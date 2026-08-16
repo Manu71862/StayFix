@@ -1275,7 +1275,17 @@ app.post("/change-password", async (req, res) => {
 
         req.session.user.mustChangePassword = false;
 
-        res.redirect("/");
+        if (user.role === "student") {
+            return res.redirect("/student/dashboard");
+        } else if (user.role === "floor_coordinator") {
+            return res.redirect("/floor-coordinator/dashboard");
+        } else if (user.role === "hostel_warden") {
+            return res.redirect("/hostel-warden/dashboard");
+        } else if (user.role === "chief_warden") {
+            return res.redirect("/chief-warden/dashboard");
+        } else {
+            return res.redirect("/");
+        }
 
     } catch (err) {
 
@@ -1310,6 +1320,8 @@ app.get(
 
             const complaints = await Complaint.find({
                 student: req.session.user.id
+            }).sort({
+                createdAt: -1
             });
 
             const complaintCount = complaints.length;
@@ -1318,6 +1330,34 @@ app.get(
                 user: req.session.user,
                 complaints: complaints,
                 complaintCount: complaintCount
+            });
+
+        } catch (err) {
+
+            console.log(err);
+            res.send("Something went wrong");
+
+        }
+
+    }
+);
+
+app.get(
+    "/complaints",
+    isStudent,
+    async (req, res) => {
+
+        try {
+
+            const complaints = await Complaint.find({
+                student: req.session.user.id
+            }).sort({
+                createdAt: -1
+            });
+
+            res.render("student-complaints.ejs", {
+                user: req.session.user,
+                complaints: complaints
             });
 
         } catch (err) {
@@ -1543,7 +1583,8 @@ app.post(
             const allowedStatuses = [
                 "Pending",
                 "In Progress",
-                "Resolved"
+                "Resolved",
+                "Rejected"
             ];
 
             if (!allowedStatuses.includes(status)) {
@@ -1602,10 +1643,24 @@ app.get(
 
         try {
 
-            const complaints = await Complaint.find({})
-                .sort({
-                    createdAt: -1
-                });
+            const hostel = req.session.user.hostel;
+            const validHostels = [
+                "MVHR Hostel",
+                "SRK Hostel",
+                "Kalpana Chawla Hostel"
+            ];
+
+            if (!hostel || !validHostels.includes(hostel)) {
+                return res.status(403).send(
+                    "Access denied: No valid hostel assigned to this warden account"
+                );
+            }
+
+            const complaints = await Complaint.find({
+                hostel: hostel
+            }).sort({
+                createdAt: -1
+            });
 
             const complaintCount = complaints.length;
 
@@ -1664,9 +1719,23 @@ app.get(
 
         try {
 
-            const complaint = await Complaint.findById(
-                req.params.id
-            );
+            const hostel = req.session.user.hostel;
+            const validHostels = [
+                "MVHR Hostel",
+                "SRK Hostel",
+                "Kalpana Chawla Hostel"
+            ];
+
+            if (!hostel || !validHostels.includes(hostel)) {
+                return res.status(403).send(
+                    "Access denied: No valid hostel assigned to this warden account"
+                );
+            }
+
+            const complaint = await Complaint.findOne({
+                _id: req.params.id,
+                hostel: hostel
+            });
 
             if (!complaint) {
                 return res.status(404).send(
@@ -1716,7 +1785,8 @@ app.post(
             const allowedStatuses = [
                 "Pending",
                 "In Progress",
-                "Resolved"
+                "Resolved",
+                "Rejected"
             ];
 
             if (!allowedStatuses.includes(status)) {
@@ -1725,9 +1795,23 @@ app.post(
                 );
             }
 
-            const complaint = await Complaint.findById(
-                req.params.id
-            );
+            const hostel = req.session.user.hostel;
+            const validHostels = [
+                "MVHR Hostel",
+                "SRK Hostel",
+                "Kalpana Chawla Hostel"
+            ];
+
+            if (!hostel || !validHostels.includes(hostel)) {
+                return res.status(403).send(
+                    "Access denied: No valid hostel assigned to this warden account"
+                );
+            }
+
+            const complaint = await Complaint.findOne({
+                _id: req.params.id,
+                hostel: hostel
+            });
 
             if (!complaint) {
                 return res.status(404).send(
@@ -1735,12 +1819,8 @@ app.post(
                 );
             }
 
-            await Complaint.findByIdAndUpdate(
-                req.params.id,
-                {
-                    status: status
-                }
-            );
+            complaint.status = status;
+            await complaint.save();
 
             res.redirect(
                 "/hostel-warden/complaints/" +
@@ -1888,7 +1968,8 @@ app.post(
             const allowedStatuses = [
                 "Pending",
                 "In Progress",
-                "Resolved"
+                "Resolved",
+                "Rejected"
             ];
 
             if (!allowedStatuses.includes(status)) {
