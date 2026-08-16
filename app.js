@@ -354,7 +354,8 @@ app.use(session({
 app.use(cookieParser());
 const {
     generateCsrfToken,
-    doubleCsrfProtection
+    doubleCsrfProtection,
+    invalidCsrfTokenError
 } = doubleCsrf({
 
     getSecret: () => process.env.SESSION_SECRET,
@@ -1980,6 +1981,30 @@ app.get("/api/rooms", async (req, res) => {
 
     }
 
+});
+
+app.use((err, req, res, next) => {
+    if (
+        err !== invalidCsrfTokenError ||
+        !req.accepts("html")
+    ) {
+        return next(err);
+    }
+
+    res.status(403).type("html").send(`
+        <!doctype html>
+        <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <title>Page expired</title>
+            </head>
+            <body>
+                <h1>Page expired</h1>
+                <p>Your session or form expired. Please refresh or reopen
+                the page and try again.</p>
+            </body>
+        </html>
+    `);
 });
 
 startServer();
