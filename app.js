@@ -425,7 +425,9 @@ app.get("/login", async (req, res) => {
         const csrfToken = generateCsrfToken(req, res);
 
         res.render("login", {
-            csrfToken: csrfToken
+            csrfToken: csrfToken,
+            error: null,
+            email: ""
         });
 
     } catch (err) {
@@ -775,9 +777,12 @@ app.post("/login", loginLimiter, (req, res) => {
     } = req.body;
 
     if (!email || !password) {
-        return res.status(400).send(
-            "Email/username and password are required"
-        );
+        const csrfToken = generateCsrfToken(req, res);
+        return res.status(400).render("login", {
+            csrfToken: csrfToken,
+            error: "Email/username and password are required",
+            email: email || ""
+        });
     }
 
     User.findOne({
@@ -797,8 +802,13 @@ app.post("/login", loginLimiter, (req, res) => {
     .then((user) => {
 
         if (!user) {
-    return res.send("Invalid username/email/student ID or password");
-}
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(401).render("login", {
+                csrfToken: csrfToken,
+                error: "Invalid username/email/student ID or password",
+                email: email || ""
+            });
+        }
 
         bcrypt.compare(password, user.password)
 
@@ -810,7 +820,12 @@ app.post("/login", loginLimiter, (req, res) => {
 
                     if (err) {
                         console.log(err);
-                        return res.send("Something went wrong");
+                        const csrfToken = generateCsrfToken(req, res);
+                        return res.status(500).render("login", {
+                            csrfToken: csrfToken,
+                            error: "Something went wrong",
+                            email: email || ""
+                        });
                     }
 
                     req.session.user = {
@@ -857,14 +872,24 @@ app.post("/login", loginLimiter, (req, res) => {
                         );
 
                     } else {
-                        return res.send("Invalid user role");
+                        const csrfToken = generateCsrfToken(req, res);
+                        return res.status(400).render("login", {
+                            csrfToken: csrfToken,
+                            error: "Invalid user role",
+                            email: email || ""
+                        });
                     }
 
                 });
 
             } else {
 
-                res.send("Invalid username/email/student ID or password");
+                const csrfToken = generateCsrfToken(req, res);
+                return res.status(401).render("login", {
+                    csrfToken: csrfToken,
+                    error: "Invalid username/email/student ID or password",
+                    email: email || ""
+                });
 
             }
 
@@ -873,7 +898,12 @@ app.post("/login", loginLimiter, (req, res) => {
         .catch((err) => {
 
             console.log(err);
-            res.send("Something went wrong");
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(500).render("login", {
+                csrfToken: csrfToken,
+                error: "Something went wrong",
+                email: email || ""
+            });
 
         });
 
@@ -882,7 +912,12 @@ app.post("/login", loginLimiter, (req, res) => {
     .catch((err) => {
 
         console.log(err);
-        res.send("Something went wrong");
+        const csrfToken = generateCsrfToken(req, res);
+        return res.status(500).render("login", {
+            csrfToken: csrfToken,
+            error: "Something went wrong",
+            email: email || ""
+        });
 
     });
 

@@ -54,6 +54,12 @@
                         </div>
 
 
+                        <% if (typeof error !== "undefined" && error) { %>
+                            <div class="alert alert-danger" role="alert">
+                                <%= error %>
+                            </div>
+                        <% } %>
+
                         <form action="/login" method="POST">
 
                             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -75,6 +81,7 @@
                                         class="form-control"
                                         id="email"
                                         name="email"
+                                        value="<%= typeof email !== 'undefined' ? email : '' %>"
                                         placeholder="Enter your email or ID"
                                         required>
 
@@ -100,6 +107,7 @@
                                         class="form-control"
                                         id="password"
                                         name="password"
+                                        minlength="6"
                                         placeholder="Enter your password"
                                         required>
 
