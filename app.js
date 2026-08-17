@@ -15,6 +15,8 @@ const crypto = require("crypto")
 const User = require("./models/user.js");
 const Complaint = require("./models/complaints.js");
 const Room = require("./models/Room");
+const Requirement = require("./models/Requirement.js");
+const RequirementItem = require("./models/RequirementItem.js");
 const session = require("express-session");
 const rateLimit = require("express-rate-limit");
 const cookieParser = require("cookie-parser");
@@ -1365,10 +1367,15 @@ app.get(
 
             const complaintCount = complaints.length;
 
+            const requirementCount = await Requirement.countDocuments({
+                student: req.session.user.id
+            });
+
             res.render("student-dashboard.ejs", {
                 user: req.session.user,
                 complaints: complaints,
-                complaintCount: complaintCount
+                complaintCount: complaintCount,
+                requirementCount: requirementCount
             });
 
         } catch (err) {
@@ -1526,13 +1533,25 @@ app.get(
                 }
             ).length;
 
+            const requirementCount = await Requirement.countDocuments({
+                hostel: hostel,
+                floor: floor
+            });
+
+            const catalogueCount = await RequirementItem.countDocuments({
+                hostel: hostel,
+                floor: floor
+            });
+
             res.render(
                 "floor-coordinator-dashboard.ejs",
                 {
                     user: req.session.user,
                     complaints: complaints,
                     complaintCount: complaintCount,
-                    pendingCount: pendingCount
+                    pendingCount: pendingCount,
+                    requirementCount: requirementCount,
+                    catalogueCount: catalogueCount
                 }
             );
 
@@ -2048,6 +2067,741 @@ app.post(
 
         }
 
+    }
+);
+
+// =====================================================
+// ROOM REQUIREMENTS & CATALOGUE HELPERS
+// =====================================================
+
+function getStudentFloor(roomNumber) {
+    if (!roomNumber) return "1";
+    return roomNumber.charAt(0);
+}
+
+async function getRequirementAggregations(matchFilter) {
+    return await Requirement.aggregate([
+        { $match: matchFilter },
+        {
+            $group: {
+                _id: {
+                    itemName: "$itemName",
+                    itemCategory: "$itemCategory"
+                },
+                totalQuantity: { $sum: "$quantity" },
+                requestCount: { $sum: 1 },
+                pendingQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$currentStage", "completed"] }, 0, "$quantity"]
+                    }
+                },
+                approvedQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Approved"] }, "$quantity", 0]
+                    }
+                },
+                rooms: { $addToSet: "$roomNumber" }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                itemName: "$_id.itemName",
+                itemCategory: "$_id.itemCategory",
+                totalQuantity: 1,
+                requestCount: 1,
+                pendingQuantity: 1,
+                approvedQuantity: 1,
+                roomCount: { $size: "$rooms" },
+                rooms: 1
+            }
+        },
+        { $sort: { totalQuantity: -1, itemName: 1 } }
+    ]);
+}
+
+// =====================================================
+// FLOOR COORDINATOR: CATALOGUE ROUTES
+// =====================================================
+
+app.get(
+    "/floor-coordinator/catalogue",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = req.session.user.assignedFloor;
+
+            const items = await RequirementItem.find({
+                hostel: hostel,
+                floor: floor
+            }).sort({ category: 1, name: 1 });
+
+            res.render("floor-coordinator-catalogue.ejs", {
+                user: req.session.user,
+                items: items,
+                csrfToken: res.locals.csrfToken
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/floor-coordinator/catalogue",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = req.session.user.assignedFloor;
+            const { name, category, description, maxQuantityPerRequest } = req.body;
+
+            const allowedCategories = [
+                "Furniture",
+                "Electrical",
+                "Bedding & Mattress",
+                "Fixtures & Fittings",
+                "Study Supplies",
+                "Other"
+            ];
+
+            if (!name || name.trim().length < 2 || name.trim().length > 100) {
+                return res.status(400).send("Item name must be between 2 and 100 characters");
+            }
+
+            if (!allowedCategories.includes(category)) {
+                return res.status(400).send("Invalid item category");
+            }
+
+            const parsedMax = parseInt(maxQuantityPerRequest, 10);
+            if (isNaN(parsedMax) || parsedMax < 1 || parsedMax > 20) {
+                return res.status(400).send("Max quantity per request must be between 1 and 20");
+            }
+
+            const existingItem = await RequirementItem.findOne({
+                hostel: hostel,
+                floor: floor,
+                name: { $regex: new RegExp(`^${name.trim()}$`, "i") }
+            });
+
+            if (existingItem) {
+                return res.status(400).send("A catalogue item with this name already exists for your floor");
+            }
+
+            const newItem = new RequirementItem({
+                name: name.trim(),
+                category: category,
+                description: description ? description.trim() : "",
+                hostel: hostel,
+                floor: floor,
+                isActive: true,
+                maxQuantityPerRequest: parsedMax,
+                createdBy: req.session.user.id
+            });
+
+            await newItem.save();
+            res.redirect("/floor-coordinator/catalogue");
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/floor-coordinator/catalogue/:id/edit",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = req.session.user.assignedFloor;
+            const { name, category, description, maxQuantityPerRequest } = req.body;
+
+            const allowedCategories = [
+                "Furniture",
+                "Electrical",
+                "Bedding & Mattress",
+                "Fixtures & Fittings",
+                "Study Supplies",
+                "Other"
+            ];
+
+            if (!name || name.trim().length < 2 || name.trim().length > 100) {
+                return res.status(400).send("Item name must be between 2 and 100 characters");
+            }
+
+            if (!allowedCategories.includes(category)) {
+                return res.status(400).send("Invalid item category");
+            }
+
+            const parsedMax = parseInt(maxQuantityPerRequest, 10);
+            if (isNaN(parsedMax) || parsedMax < 1 || parsedMax > 20) {
+                return res.status(400).send("Max quantity per request must be between 1 and 20");
+            }
+
+            const item = await RequirementItem.findOne({
+                _id: req.params.id,
+                hostel: hostel,
+                floor: floor
+            });
+
+            if (!item) {
+                return res.status(404).send("Catalogue item not found or unauthorized");
+            }
+
+            item.name = name.trim();
+            item.category = category;
+            item.description = description ? description.trim() : "";
+            item.maxQuantityPerRequest = parsedMax;
+
+            await item.save();
+            res.redirect("/floor-coordinator/catalogue");
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/floor-coordinator/catalogue/:id/toggle",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = req.session.user.assignedFloor;
+
+            const item = await RequirementItem.findOne({
+                _id: req.params.id,
+                hostel: hostel,
+                floor: floor
+            });
+
+            if (!item) {
+                return res.status(404).send("Catalogue item not found or unauthorized");
+            }
+
+            item.isActive = !item.isActive;
+            await item.save();
+
+            res.redirect("/floor-coordinator/catalogue");
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+// =====================================================
+// STUDENT: REQUIREMENTS ROUTES
+// =====================================================
+
+app.get(
+    "/requirements",
+    isStudent,
+    async (req, res) => {
+        try {
+            const requirements = await Requirement.find({
+                student: req.session.user.id
+            }).sort({
+                createdAt: -1
+            });
+
+            res.render("student-requirements.ejs", {
+                user: req.session.user,
+                requirements: requirements
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.get(
+    "/requirements/new",
+    isStudent,
+    async (req, res) => {
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = getStudentFloor(req.session.user.roomNumber);
+
+            const catalogueItems = await RequirementItem.find({
+                hostel: hostel,
+                floor: floor,
+                isActive: true
+            }).sort({
+                category: 1,
+                name: 1
+            });
+
+            res.render("new-requirement.ejs", {
+                user: req.session.user,
+                floor: floor,
+                catalogueItems: catalogueItems,
+                csrfToken: res.locals.csrfToken
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/requirements",
+    isStudent,
+    async (req, res) => {
+        try {
+            const { catalogueItemId, quantity, reason } = req.body;
+            const hostel = req.session.user.hostel;
+            const floor = getStudentFloor(req.session.user.roomNumber);
+
+            if (!catalogueItemId) {
+                return res.status(400).send("Please select a catalogue item");
+            }
+
+            const catalogueItem = await RequirementItem.findOne({
+                _id: catalogueItemId,
+                hostel: hostel,
+                floor: floor,
+                isActive: true
+            });
+
+            if (!catalogueItem) {
+                return res.status(400).send("Selected catalogue item is invalid, inactive, or not available for your floor");
+            }
+
+            const maxAllowed = catalogueItem.maxQuantityPerRequest || 5;
+            const parsedQuantity = parseInt(quantity, 10);
+
+            if (isNaN(parsedQuantity) || parsedQuantity < 1 || parsedQuantity > maxAllowed) {
+                return res.status(400).send(`Quantity must be between 1 and ${maxAllowed}`);
+            }
+
+            if (!reason || reason.trim().length < 5 || reason.trim().length > 1000) {
+                return res.status(400).send("Reason must be between 5 and 1000 characters");
+            }
+
+            const newRequirement = new Requirement({
+                student: req.session.user.id,
+                studentName: req.session.user.name,
+                studentId: req.session.user.studentId,
+                hostel: hostel,
+                roomNumber: req.session.user.roomNumber,
+                floor: floor,
+                catalogueItem: catalogueItem._id,
+                itemName: catalogueItem.name,
+                itemCategory: catalogueItem.category,
+                quantity: parsedQuantity,
+                reason: reason.trim(),
+                currentStage: "floor_coordinator",
+                status: "Pending Floor Coordinator",
+                history: []
+            });
+
+            await newRequirement.save();
+            res.redirect("/requirements");
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+// =====================================================
+// FLOOR COORDINATOR: REQUIREMENTS ROUTES
+// =====================================================
+
+app.get(
+    "/floor-coordinator/requirements",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = req.session.user.assignedFloor;
+
+            const requirements = await Requirement.find({
+                hostel: hostel,
+                floor: floor
+            }).sort({
+                createdAt: -1
+            });
+
+            const aggregations = await getRequirementAggregations({
+                hostel: hostel,
+                floor: floor
+            });
+
+            res.render("floor-coordinator-requirements.ejs", {
+                user: req.session.user,
+                requirements: requirements,
+                aggregations: aggregations
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.get(
+    "/floor-coordinator/requirements/:id",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = req.session.user.assignedFloor;
+
+            const requirement = await Requirement.findOne({
+                _id: req.params.id,
+                hostel: hostel,
+                floor: floor
+            });
+
+            if (!requirement) {
+                return res.status(404).send("Requirement not found or access denied");
+            }
+
+            res.render("floor-coordinator-requirement-detail.ejs", {
+                user: req.session.user,
+                requirement: requirement,
+                csrfToken: res.locals.csrfToken
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/floor-coordinator/requirements/:id/review",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "floor_coordinator") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const floor = req.session.user.assignedFloor;
+            const { action, remarks } = req.body;
+
+            const allowedActions = ["Approved", "Rejected"];
+            if (!allowedActions.includes(action)) {
+                return res.status(400).send("Invalid review action");
+            }
+
+            const requirement = await Requirement.findOne({
+                _id: req.params.id,
+                hostel: hostel,
+                floor: floor
+            });
+
+            if (!requirement) {
+                return res.status(404).send("Requirement not found or access denied");
+            }
+
+            if (requirement.currentStage !== "floor_coordinator") {
+                return res.status(400).send("This requirement is not pending Floor Coordinator review");
+            }
+
+            requirement.history.push({
+                stage: "floor_coordinator",
+                action: action,
+                reviewedBy: req.session.user.id,
+                reviewerName: req.session.user.name,
+                reviewerRole: req.session.user.role,
+                remarks: remarks ? remarks.trim() : "",
+                reviewedAt: new Date()
+            });
+
+            if (action === "Approved") {
+                requirement.currentStage = "hostel_warden";
+                requirement.status = "Pending Hostel Warden";
+            } else {
+                requirement.currentStage = "completed";
+                requirement.status = "Rejected by Floor Coordinator";
+            }
+
+            await requirement.save();
+            res.redirect("/floor-coordinator/requirements/" + req.params.id);
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+// =====================================================
+// HOSTEL WARDEN: REQUIREMENTS ROUTES
+// =====================================================
+
+app.get(
+    "/hostel-warden/requirements",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const validHostels = [
+                "MVHR Hostel",
+                "SRK Hostel",
+                "Kalpana Chawla Hostel"
+            ];
+
+            if (!hostel || !validHostels.includes(hostel)) {
+                return res.status(403).send("Access denied: No valid hostel assigned to this warden account");
+            }
+
+            const requirements = await Requirement.find({
+                hostel: hostel
+            }).sort({
+                createdAt: -1
+            });
+
+            const aggregations = await getRequirementAggregations({
+                hostel: hostel
+            });
+
+            res.render("hostel-warden-requirements.ejs", {
+                user: req.session.user,
+                requirements: requirements,
+                aggregations: aggregations
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.get(
+    "/hostel-warden/requirements/:id",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const requirement = await Requirement.findOne({
+                _id: req.params.id,
+                hostel: hostel
+            });
+
+            if (!requirement) {
+                return res.status(404).send("Requirement not found or access denied");
+            }
+
+            res.render("hostel-warden-requirement-detail.ejs", {
+                user: req.session.user,
+                requirement: requirement,
+                csrfToken: res.locals.csrfToken
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/hostel-warden/requirements/:id/review",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const { action, remarks } = req.body;
+
+            const allowedActions = ["Approved", "Rejected"];
+            if (!allowedActions.includes(action)) {
+                return res.status(400).send("Invalid review action");
+            }
+
+            const requirement = await Requirement.findOne({
+                _id: req.params.id,
+                hostel: hostel
+            });
+
+            if (!requirement) {
+                return res.status(404).send("Requirement not found or access denied");
+            }
+
+            if (requirement.currentStage !== "hostel_warden") {
+                return res.status(400).send("This requirement is not pending Hostel Warden review");
+            }
+
+            requirement.history.push({
+                stage: "hostel_warden",
+                action: action,
+                reviewedBy: req.session.user.id,
+                reviewerName: req.session.user.name,
+                reviewerRole: req.session.user.role,
+                remarks: remarks ? remarks.trim() : "",
+                reviewedAt: new Date()
+            });
+
+            if (action === "Approved") {
+                requirement.currentStage = "chief_warden";
+                requirement.status = "Pending Chief Warden";
+            } else {
+                requirement.currentStage = "completed";
+                requirement.status = "Rejected by Hostel Warden";
+            }
+
+            await requirement.save();
+            res.redirect("/hostel-warden/requirements/" + req.params.id);
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+// =====================================================
+// CHIEF WARDEN: REQUIREMENTS ROUTES
+// =====================================================
+
+app.get(
+    "/chief-warden/requirements",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "chief_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const requirements = await Requirement.find({}).sort({
+                createdAt: -1
+            });
+
+            const aggregations = await getRequirementAggregations({});
+
+            res.render("chief-warden-requirements.ejs", {
+                user: req.session.user,
+                requirements: requirements,
+                aggregations: aggregations
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.get(
+    "/chief-warden/requirements/:id",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "chief_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const requirement = await Requirement.findById(req.params.id);
+
+            if (!requirement) {
+                return res.status(404).send("Requirement not found");
+            }
+
+            res.render("chief-warden-requirement-detail.ejs", {
+                user: req.session.user,
+                requirement: requirement,
+                csrfToken: res.locals.csrfToken
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/chief-warden/requirements/:id/review",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "chief_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const { action, remarks } = req.body;
+
+            const allowedActions = ["Approved", "Rejected"];
+            if (!allowedActions.includes(action)) {
+                return res.status(400).send("Invalid review action");
+            }
+
+            const requirement = await Requirement.findById(req.params.id);
+
+            if (!requirement) {
+                return res.status(404).send("Requirement not found");
+            }
+
+            if (requirement.currentStage !== "chief_warden") {
+                return res.status(400).send("This requirement is not pending Chief Warden review");
+            }
+
+            requirement.history.push({
+                stage: "chief_warden",
+                action: action,
+                reviewedBy: req.session.user.id,
+                reviewerName: req.session.user.name,
+                reviewerRole: req.session.user.role,
+                remarks: remarks ? remarks.trim() : "",
+                reviewedAt: new Date()
+            });
+
+            if (action === "Approved") {
+                requirement.currentStage = "completed";
+                requirement.status = "Approved";
+            } else {
+                requirement.currentStage = "completed";
+                requirement.status = "Rejected by Chief Warden";
+            }
+
+            await requirement.save();
+            res.redirect("/chief-warden/requirements/" + req.params.id);
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
     }
 );
 

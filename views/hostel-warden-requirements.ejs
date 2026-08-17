@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hostel Requirements | StayFix</title>
+    <link rel="icon" type="image/png" href="/fav.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body class="bg-light">
+
+    <nav class="navbar navbar-expand-lg bg-white shadow-sm">
+        <div class="container">
+            <a class="navbar-brand d-flex align-items-center" href="/hostel-warden/dashboard">
+                <img src="/fav.png" alt="StayFix Logo" height="42" class="me-2">
+                <span class="fw-semibold fs-5">StayFix</span>
+            </a>
+
+            <div class="d-flex align-items-center gap-3">
+                <span class="text-secondary d-none d-md-block">
+                    <i class="bi bi-person-badge me-1"></i>
+                    <%= user.name %>
+                </span>
+                <a href="/hostel-warden/dashboard" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left me-1"></i> Dashboard
+                </a>
+                <a href="/logout" class="btn btn-outline-danger btn-sm">
+                    <i class="bi bi-box-arrow-right me-1"></i> Logout
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container py-5">
+
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+            <div>
+                <a href="/hostel-warden/dashboard" class="text-decoration-none text-secondary small d-inline-flex align-items-center mb-2">
+                    <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+                </a>
+                <h2 class="fw-semibold mb-1">
+                    <%= user.hostel %> — Room Requirements
+                </h2>
+                <p class="text-secondary mb-0">
+                    Review and approve forwarded room requirements across all floors in <%= user.hostel %>.
+                </p>
+            </div>
+        </div>
+
+        <!-- Metrics Cards -->
+        <div class="row g-4 mb-4">
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Total Requirements</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0"><%= requirements.length %></h2>
+                            <i class="bi bi-card-list fs-1 text-primary"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Pending Warden Review</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0 text-warning">
+                                <%= requirements.filter(r => r.currentStage === "hostel_warden").length %>
+                            </h2>
+                            <i class="bi bi-hourglass-split fs-1 text-warning"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Forwarded to Chief Warden</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0 text-info">
+                                <%= requirements.filter(r => r.currentStage === "chief_warden" || r.status === "Approved").length %>
+                            </h2>
+                            <i class="bi bi-arrow-right-circle fs-1 text-info"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Total Units Requested</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0 text-success">
+                                <%= aggregations.reduce((acc, curr) => acc + curr.totalQuantity, 0) %>
+                            </h2>
+                            <i class="bi bi-box-seam fs-1 text-success"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <ul class="nav nav-pills mb-4" id="requirementTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active px-4 py-2 fw-medium rounded-3" id="aggregated-tab" data-bs-toggle="pill" data-bs-target="#aggregated-view" type="button" role="tab">
+                    <i class="bi bi-bar-chart-fill me-1"></i> Hostel Aggregated Summary
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link px-4 py-2 fw-medium rounded-3" id="itemized-tab" data-bs-toggle="pill" data-bs-target="#itemized-view" type="button" role="tab">
+                    <i class="bi bi-list-check me-1"></i> All Room Requests (<%= requirements.length %>)
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content" id="requirementTabsContent">
+            <!-- TAB 1: Aggregated Quantity Summary -->
+            <div class="tab-pane fade show active" id="aggregated-view" role="tabpanel">
+                <div class="card border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <div>
+                                <h5 class="fw-semibold mb-1">Hostel-Wide Asset Demand</h5>
+                                <p class="text-secondary small mb-0">Total counts of each requested item across <%= user.hostel %>.</p>
+                            </div>
+                        </div>
+
+                        <% if (aggregations.length === 0) { %>
+                            <div class="text-center py-5 text-secondary">
+                                <i class="bi bi-inbox fs-1"></i>
+                                <p class="mt-2 mb-0">No item requests aggregated yet for this hostel.</p>
+                            </div>
+                        <% } else { %>
+                            <div class="table-responsive">
+                                <table class="table align-middle">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Item Name</th>
+                                            <th>Category</th>
+                                            <th>Total Units</th>
+                                            <th>Pending Review</th>
+                                            <th>Approved Units</th>
+                                            <th>Requesting Rooms</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <% aggregations.forEach(agg => { %>
+                                            <tr>
+                                                <td>
+                                                    <span class="fw-semibold fs-6"><%= agg.itemName %></span>
+                                                </td>
+                                                <td>
+                                                    <span class="badge bg-light text-dark border"><%= agg.itemCategory %></span>
+                                                </td>
+                                                <td>
+                                                    <span class="badge bg-primary fs-6 px-3 py-2">
+                                                        <%= agg.totalQuantity %> units
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis">
+                                                        <%= agg.pendingQuantity %> units
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <span class="badge bg-success-subtle text-success">
+                                                        <%= agg.approvedQuantity %> units
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <span class="small text-secondary">
+                                                        <%= agg.rooms.join(", ") %> (<%= agg.roomCount %> rooms)
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        <% }) %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: Individual Room Requests -->
+            <div class="tab-pane fade" id="itemized-view" role="tabpanel">
+                <div class="card border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h5 class="fw-semibold mb-0">Individual Room Requests</h5>
+                            <span class="text-secondary small"><%= requirements.length %> total records</span>
+                        </div>
+
+                        <% if (requirements.length === 0) { %>
+                            <div class="text-center py-5 text-secondary">
+                                <i class="bi bi-inbox fs-1"></i>
+                                <p class="mt-2 mb-0">No room requests received yet.</p>
+                            </div>
+                        <% } else { %>
+                            <div class="table-responsive">
+                                <table class="table align-middle">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Floor</th>
+                                            <th>Room</th>
+                                            <th>Student</th>
+                                            <th>Item Requested</th>
+                                            <th>Quantity</th>
+                                            <th>Current Stage / Status</th>
+                                            <th>Date</th>
+                                            <th class="text-end">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <% requirements.forEach(reqItem => { %>
+                                            <tr>
+                                                <td>
+                                                    <span class="badge bg-primary-subtle text-primary">Floor <%= reqItem.floor %></span>
+                                                </td>
+                                                <td>
+                                                    <span class="fw-semibold">Room <%= reqItem.roomNumber %></span>
+                                                </td>
+                                                <td>
+                                                    <div><%= reqItem.studentName %></div>
+                                                    <small class="text-secondary"><%= reqItem.studentId %></small>
+                                                </td>
+                                                <td>
+                                                    <div class="fw-semibold"><%= reqItem.itemName %></div>
+                                                    <small class="text-secondary"><%= reqItem.itemCategory %></small>
+                                                </td>
+                                                <td>
+                                                    <span class="badge bg-secondary-subtle text-secondary fs-6">
+                                                        <%= reqItem.quantity %>
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <% if (reqItem.currentStage === "hostel_warden") { %>
+                                                        <span class="badge bg-warning-subtle text-warning-emphasis">
+                                                            <i class="bi bi-hourglass-split me-1"></i> Pending Warden Review
+                                                        </span>
+                                                    <% } else if (reqItem.currentStage === "floor_coordinator") { %>
+                                                        <span class="badge bg-secondary-subtle text-secondary">
+                                                            Pending Floor Coordinator
+                                                        </span>
+                                                    <% } else if (reqItem.status === "Approved") { %>
+                                                        <span class="badge bg-success-subtle text-success">
+                                                            <i class="bi bi-check-circle me-1"></i> Approved
+                                                        </span>
+                                                    <% } else if (reqItem.status.startsWith("Rejected")) { %>
+                                                        <span class="badge bg-danger-subtle text-danger">
+                                                            <i class="bi bi-x-circle me-1"></i> <%= reqItem.status %>
+                                                        </span>
+                                                    <% } else { %>
+                                                        <span class="badge bg-info-subtle text-info">
+                                                            <%= reqItem.status %>
+                                                        </span>
+                                                    <% } %>
+                                                </td>
+                                                <td class="small text-secondary">
+                                                    <%= new Date(reqItem.createdAt).toLocaleDateString() %>
+                                                </td>
+                                                <td class="text-end">
+                                                    <a href="/hostel-warden/requirements/<%= reqItem._id %>" class="btn btn-outline-primary btn-sm">
+                                                        <i class="bi bi-eye me-1"></i> View / Review
+                                                    </a>
+                                                </td>
+                                            </tr>
+                                        <% }) %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
