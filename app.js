@@ -423,11 +423,15 @@ app.get("/login", async (req, res) => {
         });
 
         const csrfToken = generateCsrfToken(req, res);
+        const sessionExpired =
+            req.query.expired !== undefined ||
+            req.query.sessionExpired !== undefined;
 
         res.render("login", {
             csrfToken: csrfToken,
             error: null,
-            email: ""
+            email: "",
+            sessionExpired: sessionExpired
         });
 
     } catch (err) {
@@ -2107,20 +2111,7 @@ app.use((err, req, res, next) => {
         return next(err);
     }
 
-    res.status(403).type("html").send(`
-        <!doctype html>
-        <html lang="en">
-            <head>
-                <meta charset="utf-8">
-                <title>Page expired</title>
-            </head>
-            <body>
-                <h1>Page expired</h1>
-                <p>Your session or form expired. Please refresh or reopen
-                the page and try again.</p>
-            </body>
-        </html>
-    `);
+    res.redirect("/login?expired=1");
 });
 
 startServer();

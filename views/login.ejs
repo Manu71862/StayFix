@@ -54,6 +54,15 @@
                         </div>
 
 
+                        <% if (typeof sessionExpired !== "undefined" && sessionExpired) { %>
+                            <div class="alert alert-warning" role="alert">
+                                <div class="mb-2">
+                                    <strong>Session Expired</strong> — Your session has expired. Please close all StayFix tabs, open StayFix again in a new tab, and log in again. If the problem continues, try opening StayFix in an Incognito/Private window.
+                                </div>
+                                <a href="/login" class="btn btn-sm btn-outline-dark">Go to Login</a>
+                            </div>
+                        <% } %>
+
                         <% if (typeof error !== "undefined" && error) { %>
                             <div class="alert alert-danger" role="alert">
                                 <%= error %>
