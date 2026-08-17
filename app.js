@@ -362,7 +362,10 @@ const {
 
     getSecret: () => process.env.SESSION_SECRET,
 
-    getSessionIdentifier: (req) => req.sessionID,
+    getSessionIdentifier: (req) =>
+        req.session?.user || req.session?.passwordResetUserId
+            ? req.sessionID
+            : "",
 
     cookieName: "csrf-token",
 
