@@ -413,17 +413,8 @@ function mustChangePassword(req, res, next) {
 app.get("/", (req, res) => {
     res.render("home");
 });
-app.get("/login", async (req, res) => {
+app.get("/login", (req, res) => {
     try {
-        req.session.loginPage = true;
-
-        await new Promise((resolve, reject) => {
-            req.session.save(err => {
-                if (err) reject(err);
-                else resolve();
-            });
-        });
-
         const csrfToken = generateCsrfToken(req, res);
         const sessionExpired =
             req.query.expired !== undefined ||
@@ -442,77 +433,13 @@ app.get("/login", async (req, res) => {
     }
 });
 
-app.get("/register", async (req, res) => {
-
+app.get("/register", (req, res) => {
     try {
-
-        if (!req.session.registerPage) {
-
-            req.session.registerPage = true;
-
-            await new Promise((resolve, reject) => {
-
-                req.session.save(err => {
-
-                    if (err) {
-                        reject(err);
-                    } else {
-                        resolve();
-                    }
-
-                });
-
-            });
-        }
-
-        const rooms = await Room.find({
-            hostel: {
-                $in: [
-                    "MVHR Hostel",
-                    "SRK Hostel",
-                    "Kalpana Chawla Hostel"
-                ]
-            }
-            })
-            .select("hostel roomNumber occupied")
-            .sort({
-                hostel: 1,
-                roomNumber: 1
-            });
-
-        const roomData = {
-            "MVHR Hostel": [],
-            "SRK Hostel": [],
-            "Kalpana Chawla Hostel": []
-        };
-
-        rooms.forEach(room => {
-
-            if (roomData[room.hostel]) {
-
-                roomData[room.hostel].push({
-                    roomNumber: room.roomNumber,
-                    occupied: room.occupied
-                });
-
-            }
-
-        });
-
-        res.render("register", {
-            roomData: roomData
-        });
-
+        res.render("register");
     } catch (err) {
-
         console.log(err);
-
-        res.status(500).send(
-            "Something went wrong"
-        );
-
+        res.status(500).send("Something went wrong");
     }
-
 });
 
 
@@ -1359,17 +1286,18 @@ app.get(
 
         try {
 
-            const complaints = await Complaint.find({
-                student: req.session.user.id
-            }).sort({
-                createdAt: -1
-            });
+            const [complaints, requirementCount] = await Promise.all([
+                Complaint.find({
+                    student: req.session.user.id
+                }).sort({
+                    createdAt: -1
+                }).lean(),
+                Requirement.countDocuments({
+                    student: req.session.user.id
+                })
+            ]);
 
             const complaintCount = complaints.length;
-
-            const requirementCount = await Requirement.countDocuments({
-                student: req.session.user.id
-            });
 
             res.render("student-dashboard.ejs", {
                 user: req.session.user,
@@ -1399,7 +1327,7 @@ app.get(
                 student: req.session.user.id
             }).sort({
                 createdAt: -1
-            });
+            }).lean();
 
             res.render("student-complaints.ejs", {
                 user: req.session.user,
@@ -1516,14 +1444,24 @@ app.get(
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
 
-            const complaints = await Complaint.find({
-                hostel: hostel,
-                roomNumber: {
-                    $regex: "^" + floor
-                }
-            }).sort({
-                createdAt: -1
-            });
+            const [complaints, requirementCount, catalogueCount] = await Promise.all([
+                Complaint.find({
+                    hostel: hostel,
+                    roomNumber: {
+                        $regex: "^" + floor
+                    }
+                }).sort({
+                    createdAt: -1
+                }).lean(),
+                Requirement.countDocuments({
+                    hostel: hostel,
+                    floor: floor
+                }),
+                RequirementItem.countDocuments({
+                    hostel: hostel,
+                    floor: floor
+                })
+            ]);
 
             const complaintCount = complaints.length;
 
@@ -1532,16 +1470,6 @@ app.get(
                     return complaint.status === "Pending";
                 }
             ).length;
-
-            const requirementCount = await Requirement.countDocuments({
-                hostel: hostel,
-                floor: floor
-            });
-
-            const catalogueCount = await RequirementItem.countDocuments({
-                hostel: hostel,
-                floor: floor
-            });
 
             res.render(
                 "floor-coordinator-dashboard.ejs",
@@ -1588,7 +1516,7 @@ app.get(
                 roomNumber: {
                     $regex: "^" + floor
                 }
-            });
+            }).lean();
 
             if (!complaint) {
                 return res.status(404).send(
@@ -1718,7 +1646,7 @@ app.get(
                 hostel: hostel
             }).sort({
                 createdAt: -1
-            });
+            }).lean();
 
             const complaintCount = complaints.length;
 
@@ -1793,7 +1721,7 @@ app.get(
             const complaint = await Complaint.findOne({
                 _id: req.params.id,
                 hostel: hostel
-            });
+            }).lean();
 
             if (!complaint) {
                 return res.status(404).send(
@@ -1915,7 +1843,7 @@ app.get(
             const complaints = await Complaint.find({})
                 .sort({
                     createdAt: -1
-                });
+                }).lean();
 
             const complaintCount = complaints.length;
 
@@ -1976,7 +1904,7 @@ app.get(
 
             const complaint = await Complaint.findById(
                 req.params.id
-            );
+            ).lean();
 
             if (!complaint) {
                 return res.status(404).send(
@@ -2139,7 +2067,7 @@ app.get(
             const items = await RequirementItem.find({
                 hostel: hostel,
                 floor: floor
-            }).sort({ category: 1, name: 1 });
+            }).sort({ category: 1, name: 1 }).lean();
 
             res.render("floor-coordinator-catalogue.ejs", {
                 user: req.session.user,
@@ -2323,7 +2251,7 @@ app.get(
                 student: req.session.user.id
             }).sort({
                 createdAt: -1
-            });
+            }).lean();
 
             res.render("student-requirements.ejs", {
                 user: req.session.user,
@@ -2351,7 +2279,7 @@ app.get(
             }).sort({
                 category: 1,
                 name: 1
-            });
+            }).lean();
 
             res.render("new-requirement.ejs", {
                 user: req.session.user,
@@ -2443,17 +2371,18 @@ app.get(
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
 
-            const requirements = await Requirement.find({
-                hostel: hostel,
-                floor: floor
-            }).sort({
-                createdAt: -1
-            });
-
-            const aggregations = await getRequirementAggregations({
-                hostel: hostel,
-                floor: floor
-            });
+            const [requirements, aggregations] = await Promise.all([
+                Requirement.find({
+                    hostel: hostel,
+                    floor: floor
+                }).sort({
+                    createdAt: -1
+                }).lean(),
+                getRequirementAggregations({
+                    hostel: hostel,
+                    floor: floor
+                })
+            ]);
 
             res.render("floor-coordinator-requirements.ejs", {
                 user: req.session.user,
@@ -2483,7 +2412,7 @@ app.get(
                 _id: req.params.id,
                 hostel: hostel,
                 floor: floor
-            });
+            }).lean();
 
             if (!requirement) {
                 return res.status(404).send("Requirement not found or access denied");
@@ -2584,15 +2513,16 @@ app.get(
                 return res.status(403).send("Access denied: No valid hostel assigned to this warden account");
             }
 
-            const requirements = await Requirement.find({
-                hostel: hostel
-            }).sort({
-                createdAt: -1
-            });
-
-            const aggregations = await getRequirementAggregations({
-                hostel: hostel
-            });
+            const [requirements, aggregations] = await Promise.all([
+                Requirement.find({
+                    hostel: hostel
+                }).sort({
+                    createdAt: -1
+                }).lean(),
+                getRequirementAggregations({
+                    hostel: hostel
+                })
+            ]);
 
             res.render("hostel-warden-requirements.ejs", {
                 user: req.session.user,
@@ -2619,7 +2549,7 @@ app.get(
             const requirement = await Requirement.findOne({
                 _id: req.params.id,
                 hostel: hostel
-            });
+            }).lean();
 
             if (!requirement) {
                 return res.status(404).send("Requirement not found or access denied");
@@ -2707,11 +2637,12 @@ app.get(
         }
 
         try {
-            const requirements = await Requirement.find({}).sort({
-                createdAt: -1
-            });
-
-            const aggregations = await getRequirementAggregations({});
+            const [requirements, aggregations] = await Promise.all([
+                Requirement.find({}).sort({
+                    createdAt: -1
+                }).lean(),
+                getRequirementAggregations({})
+            ]);
 
             res.render("chief-warden-requirements.ejs", {
                 user: req.session.user,
@@ -2734,7 +2665,7 @@ app.get(
         }
 
         try {
-            const requirement = await Requirement.findById(req.params.id);
+            const requirement = await Requirement.findById(req.params.id).lean();
 
             if (!requirement) {
                 return res.status(404).send("Requirement not found");
@@ -2822,7 +2753,8 @@ app.get("/api/rooms", async (req, res) => {
         .sort({
             hostel: 1,
             roomNumber: 1
-        });
+        })
+        .lean();
 
         const roomData = {
             "MVHR Hostel": [],
