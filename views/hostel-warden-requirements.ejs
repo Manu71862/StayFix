@@ -50,6 +50,11 @@
                     Review and approve forwarded room requirements across all floors in <%= user.hostel %>.
                 </p>
             </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2">
+                <a href="/hostel-warden/approved-assets" class="btn btn-outline-primary">
+                    <i class="bi bi-check-circle-fill me-1"></i> Approved Assets Summary
+                </a>
+            </div>
         </div>
 
         <!-- Metrics Cards -->
@@ -196,9 +201,26 @@
             <div class="tab-pane fade" id="itemized-view" role="tabpanel">
                 <div class="card border-0 shadow-sm rounded-4">
                     <div class="card-body p-4">
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h5 class="fw-semibold mb-0">Individual Room Requests</h5>
-                            <span class="text-secondary small"><%= requirements.length %> total records</span>
+                        <% const eligibleCount = requirements.filter(r => r.currentStage === "hostel_warden").length; %>
+                        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+                            <div>
+                                <h5 class="fw-semibold mb-0">Individual Room Requests</h5>
+                                <span class="text-secondary small"><%= requirements.length %> total records · <%= eligibleCount %> pending review</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <% if (eligibleCount > 0) { %>
+                                    <form action="/hostel-warden/requirements/approve-all" method="POST" class="d-inline" onsubmit="return confirm('Approve all <%= eligibleCount %> eligible requirements and move them to Chief Warden review?');">
+                                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                                        <button type="submit" class="btn btn-success btn-sm">
+                                            <i class="bi bi-check-all me-1"></i> Approve All (<%= eligibleCount %>)
+                                        </button>
+                                    </form>
+                                <% } else { %>
+                                    <button class="btn btn-outline-secondary btn-sm" disabled title="No requirements awaiting Hostel Warden review">
+                                        <i class="bi bi-check-all me-1"></i> Approve All (0)
+                                    </button>
+                                <% } %>
+                            </div>
                         </div>
 
                         <% if (requirements.length === 0) { %>
@@ -211,13 +233,13 @@
                                 <table class="table align-middle">
                                     <thead class="table-light">
                                         <tr>
-                                            <th>Floor</th>
-                                            <th>Room</th>
                                             <th>Student</th>
-                                            <th>Item Requested</th>
-                                            <th>Quantity</th>
-                                            <th>Current Stage / Status</th>
-                                            <th>Date</th>
+                                            <th>Room</th>
+                                            <th>Asset / Item</th>
+                                            <th>Category</th>
+                                            <th>Required Quantity</th>
+                                            <th>Reason</th>
+                                            <th>Status</th>
                                             <th class="text-end">Action</th>
                                         </tr>
                                     </thead>
@@ -225,23 +247,28 @@
                                         <% requirements.forEach(reqItem => { %>
                                             <tr>
                                                 <td>
-                                                    <span class="badge bg-primary-subtle text-primary">Floor <%= reqItem.floor %></span>
-                                                </td>
-                                                <td>
-                                                    <span class="fw-semibold">Room <%= reqItem.roomNumber %></span>
-                                                </td>
-                                                <td>
-                                                    <div><%= reqItem.studentName %></div>
+                                                    <div class="fw-semibold"><%= reqItem.studentName %></div>
                                                     <small class="text-secondary"><%= reqItem.studentId %></small>
                                                 </td>
                                                 <td>
-                                                    <div class="fw-semibold"><%= reqItem.itemName %></div>
-                                                    <small class="text-secondary"><%= reqItem.itemCategory %></small>
+                                                    <div class="fw-semibold">Room <%= reqItem.roomNumber %></div>
+                                                    <small class="badge bg-primary-subtle text-primary">Floor <%= reqItem.floor %></small>
+                                                </td>
+                                                <td>
+                                                    <span class="fw-semibold"><%= reqItem.itemName %></span>
+                                                </td>
+                                                <td>
+                                                    <span class="badge bg-light text-dark border"><%= reqItem.itemCategory %></span>
                                                 </td>
                                                 <td>
                                                     <span class="badge bg-secondary-subtle text-secondary fs-6">
                                                         <%= reqItem.quantity %>
                                                     </span>
+                                                </td>
+                                                <td>
+                                                    <small class="text-secondary d-inline-block text-truncate" style="max-width: 200px;" title="<%= reqItem.reason %>">
+                                                        <%= reqItem.reason %>
+                                                    </small>
                                                 </td>
                                                 <td>
                                                     <% if (reqItem.currentStage === "hostel_warden") { %>
@@ -265,9 +292,6 @@
                                                             <%= reqItem.status %>
                                                         </span>
                                                     <% } %>
-                                                </td>
-                                                <td class="small text-secondary">
-                                                    <%= new Date(reqItem.createdAt).toLocaleDateString() %>
                                                 </td>
                                                 <td class="text-end">
                                                     <a href="/hostel-warden/requirements/<%= reqItem._id %>" class="btn btn-outline-primary btn-sm">

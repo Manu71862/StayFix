@@ -2060,6 +2060,62 @@ async function getRequirementAggregations(matchFilter) {
     ]);
 }
 
+async function getHostelApprovedAssetAggregations(hostel) {
+    return await Requirement.aggregate([
+        {
+            $match: {
+                hostel: hostel,
+                status: { $in: ["Pending Chief Warden", "Approved"] },
+                history: {
+                    $elemMatch: {
+                        stage: "hostel_warden",
+                        action: "Approved"
+                    }
+                }
+            }
+        },
+        {
+            $group: {
+                _id: {
+                    itemName: "$itemName",
+                    itemCategory: "$itemCategory"
+                },
+                itemName: { $first: "$itemName" },
+                itemCategory: { $first: "$itemCategory" },
+                catalogueItem: { $first: "$catalogueItem" },
+                totalQuantity: { $sum: "$quantity" },
+                requestCount: { $sum: 1 },
+                pendingChiefWardenQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Pending Chief Warden"] }, "$quantity", 0]
+                    }
+                },
+                approvedQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Approved"] }, "$quantity", 0]
+                    }
+                },
+                rooms: { $addToSet: "$roomNumber" }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                itemName: 1,
+                itemCategory: 1,
+                catalogueItem: 1,
+                totalQuantity: 1,
+                requestCount: 1,
+                pendingChiefWardenQuantity: 1,
+                approvedQuantity: 1,
+                roomCount: { $size: "$rooms" },
+                rooms: 1
+            }
+        },
+        { $sort: { totalQuantity: -1, itemName: 1 } }
+    ]);
+}
+
 // =====================================================
 // FLOOR COORDINATOR: CATALOGUE ROUTES
 // =====================================================
@@ -2539,7 +2595,116 @@ app.get(
             res.render("hostel-warden-requirements.ejs", {
                 user: req.session.user,
                 requirements: requirements,
-                aggregations: aggregations
+                aggregations: aggregations,
+                csrfToken: res.locals.csrfToken
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.post(
+    "/hostel-warden/requirements/approve-all",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const validHostels = [
+                "MVHR Hostel",
+                "SRK Hostel",
+                "Kalpana Chawla Hostel"
+            ];
+
+            if (!hostel || !validHostels.includes(hostel)) {
+                return res.status(403).send("Access denied: No valid hostel assigned to this warden account");
+            }
+
+            // Perform eligibility check on the backend: requirements in this hostel awaiting Hostel Warden review
+            const eligibleRequirements = await Requirement.find({
+                hostel: hostel,
+                currentStage: "hostel_warden"
+            });
+
+            if (eligibleRequirements.length > 0) {
+                const now = new Date();
+                for (const requirement of eligibleRequirements) {
+                    requirement.history.push({
+                        stage: "hostel_warden",
+                        action: "Approved",
+                        reviewedBy: req.session.user.id,
+                        reviewerName: req.session.user.name,
+                        reviewerRole: req.session.user.role,
+                        remarks: "Bulk approved by Hostel Warden",
+                        reviewedAt: now
+                    });
+                    requirement.currentStage = "chief_warden";
+                    requirement.status = "Pending Chief Warden";
+                    await requirement.save();
+                }
+            }
+
+            res.redirect("/hostel-warden/requirements");
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.get(
+    "/hostel-warden/approved-assets",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "hostel_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const hostel = req.session.user.hostel;
+            const validHostels = [
+                "MVHR Hostel",
+                "SRK Hostel",
+                "Kalpana Chawla Hostel"
+            ];
+
+            if (!hostel || !validHostels.includes(hostel)) {
+                return res.status(403).send("Access denied: No valid hostel assigned to this warden account");
+            }
+
+            const selectedItem = req.query.item ? req.query.item.trim() : null;
+
+            const approvedMatchFilter = {
+                hostel: hostel,
+                status: { $in: ["Pending Chief Warden", "Approved"] },
+                history: {
+                    $elemMatch: {
+                        stage: "hostel_warden",
+                        action: "Approved"
+                    }
+                }
+            };
+
+            const [approvedAggregations, approvedRequirements] = await Promise.all([
+                getHostelApprovedAssetAggregations(hostel),
+                Requirement.find(
+                    selectedItem
+                        ? { ...approvedMatchFilter, itemName: selectedItem }
+                        : approvedMatchFilter
+                ).sort({ createdAt: -1 }).lean()
+            ]);
+
+            res.render("hostel-warden-approved-assets.ejs", {
+                user: req.session.user,
+                aggregations: approvedAggregations,
+                requirements: approvedRequirements,
+                selectedItem: selectedItem,
+                csrfToken: res.locals.csrfToken
             });
         } catch (err) {
             console.log(err);

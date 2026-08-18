@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Approved Assets Summary | StayFix</title>
+    <link rel="icon" type="image/png" href="/fav.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body class="bg-light">
+
+    <nav class="navbar navbar-expand-lg bg-white shadow-sm">
+        <div class="container">
+            <a class="navbar-brand d-flex align-items-center" href="/hostel-warden/dashboard">
+                <img src="/fav.png" alt="StayFix Logo" height="42" class="me-2">
+                <span class="fw-semibold fs-5">StayFix</span>
+            </a>
+
+            <div class="d-flex align-items-center gap-3">
+                <span class="text-secondary d-none d-md-block">
+                    <i class="bi bi-person-badge me-1"></i>
+                    <%= user.name %>
+                </span>
+                <a href="/hostel-warden/requirements" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-list-task me-1"></i> Requirements
+                </a>
+                <a href="/hostel-warden/dashboard" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left me-1"></i> Dashboard
+                </a>
+                <a href="/logout" class="btn btn-outline-danger btn-sm">
+                    <i class="bi bi-box-arrow-right me-1"></i> Logout
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container py-5">
+
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+            <div>
+                <a href="/hostel-warden/requirements" class="text-decoration-none text-secondary small d-inline-flex align-items-center mb-2">
+                    <i class="bi bi-arrow-left me-1"></i> Back to Hostel Requirements
+                </a>
+                <h2 class="fw-semibold mb-1">
+                    <%= user.hostel %> — Approved Assets Summary
+                </h2>
+                <p class="text-secondary mb-0">
+                    Aggregated demand for all room assets approved by <%= user.hostel %> Warden.
+                </p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2">
+                <a href="/hostel-warden/requirements" class="btn btn-outline-primary">
+                    <i class="bi bi-list-check me-1"></i> All Hostel Requirements
+                </a>
+            </div>
+        </div>
+
+        <!-- Metrics Cards -->
+        <div class="row g-4 mb-4">
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Distinct Approved Assets</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0"><%= aggregations.length %></h2>
+                            <i class="bi bi-collection fs-1 text-primary"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Total Approved Units</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0 text-success">
+                                <%= aggregations.reduce((acc, curr) => acc + curr.totalQuantity, 0) %>
+                            </h2>
+                            <i class="bi bi-boxes fs-1 text-success"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Awaiting Chief Warden</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0 text-warning">
+                                <%= aggregations.reduce((acc, curr) => acc + curr.pendingChiefWardenQuantity, 0) %>
+                            </h2>
+                            <i class="bi bi-hourglass-split fs-1 text-warning"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="card-body p-4">
+                        <p class="text-secondary mb-1">Fully Chief Approved</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2 class="fw-semibold mb-0 text-info">
+                                <%= aggregations.reduce((acc, curr) => acc + curr.approvedQuantity, 0) %>
+                            </h2>
+                            <i class="bi bi-check2-all fs-1 text-info"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Aggregated Approved Assets Table -->
+        <div class="card border-0 shadow-sm rounded-4 mb-4">
+            <div class="card-body p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h5 class="fw-semibold mb-1">Aggregated Approved Assets</h5>
+                        <p class="text-secondary small mb-0">Total quantities aggregated across all warden-approved room requests.</p>
+                    </div>
+                    <% if (selectedItem) { %>
+                        <a href="/hostel-warden/approved-assets" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Filter
+                        </a>
+                    <% } %>
+                </div>
+
+                <% if (aggregations.length === 0) { %>
+                    <div class="text-center py-5 text-secondary">
+                        <i class="bi bi-inbox fs-1"></i>
+                        <p class="mt-2 mb-0">No approved assets yet. Requirements approved by the Hostel Warden will appear here in aggregate.</p>
+                    </div>
+                <% } else { %>
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Asset / Required Item</th>
+                                    <th>Category</th>
+                                    <th>Required Quantity</th>
+                                    <th>Awaiting Chief Warden</th>
+                                    <th>Fully Approved</th>
+                                    <th>Requesting Rooms</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% aggregations.forEach(agg => { %>
+                                    <tr class="<%= selectedItem === agg.itemName ? 'table-primary-subtle' : '' %>">
+                                        <td>
+                                            <span class="fw-semibold fs-6"><%= agg.itemName %></span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-light text-dark border"><%= agg.itemCategory %></span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-primary fs-6 px-3 py-2">
+                                                <%= agg.totalQuantity %> units
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-warning-subtle text-warning-emphasis">
+                                                <%= agg.pendingChiefWardenQuantity %> units
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-success-subtle text-success">
+                                                <%= agg.approvedQuantity %> units
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="small text-secondary">
+                                                <%= agg.rooms.join(", ") %> (<%= agg.roomCount %> rooms)
+                                            </span>
+                                        </td>
+                                        <td class="text-end">
+                                            <a href="/hostel-warden/approved-assets?item=<%= encodeURIComponent(agg.itemName) %>#details" class="btn btn-outline-primary btn-sm <%= selectedItem === agg.itemName ? 'active' : '' %>">
+                                                <i class="bi bi-list-ul me-1"></i> View Details
+                                            </a>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
+        <!-- Traceability: Underlying Approved Requirements Table -->
+        <div class="card border-0 shadow-sm rounded-4" id="details">
+            <div class="card-body p-4">
+                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+                    <div>
+                        <h5 class="fw-semibold mb-1">
+                            <% if (selectedItem) { %>
+                                Approved Requests for "<%= selectedItem %>"
+                            <% } else { %>
+                                Underlying Approved Requests
+                            <% } %>
+                        </h5>
+                        <p class="text-secondary small mb-0">
+                            Detailed breakdown of individual student requests contributing to <%= selectedItem ? '"' + selectedItem + '"' : 'approved asset' %> totals.
+                        </p>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-secondary-subtle text-secondary fs-6"><%= requirements.length %> record(s)</span>
+                        <% if (selectedItem) { %>
+                            <a href="/hostel-warden/approved-assets#details" class="btn btn-outline-secondary btn-sm">
+                                <i class="bi bi-x-lg me-1"></i> View All
+                            </a>
+                        <% } %>
+                    </div>
+                </div>
+
+                <% if (requirements.length === 0) { %>
+                    <div class="text-center py-5 text-secondary">
+                        <i class="bi bi-inbox fs-1"></i>
+                        <p class="mt-2 mb-0">
+                            <% if (selectedItem) { %>
+                                No approved requests found for "<%= selectedItem %>".
+                            <% } else { %>
+                                No approved room requests found for this hostel.
+                            <% } %>
+                        </p>
+                    </div>
+                <% } else { %>
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Student</th>
+                                    <th>Room</th>
+                                    <th>Asset / Item</th>
+                                    <th>Category</th>
+                                    <th>Required Quantity</th>
+                                    <th>Reason</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% requirements.forEach(reqItem => { %>
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold"><%= reqItem.studentName %></div>
+                                            <small class="text-secondary"><%= reqItem.studentId %></small>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold">Room <%= reqItem.roomNumber %></div>
+                                            <small class="badge bg-primary-subtle text-primary">Floor <%= reqItem.floor %></small>
+                                        </td>
+                                        <td>
+                                            <span class="fw-semibold"><%= reqItem.itemName %></span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-light text-dark border"><%= reqItem.itemCategory %></span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-secondary-subtle text-secondary fs-6">
+                                                <%= reqItem.quantity %>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <small class="text-secondary d-inline-block text-truncate" style="max-width: 180px;" title="<%= reqItem.reason %>">
+                                                <%= reqItem.reason %>
+                                            </small>
+                                        </td>
+                                        <td>
+                                            <% if (reqItem.status === "Approved") { %>
+                                                <span class="badge bg-success-subtle text-success">
+                                                    <i class="bi bi-check-circle me-1"></i> Approved
+                                                </span>
+                                            <% } else if (reqItem.status === "Pending Chief Warden") { %>
+                                                <span class="badge bg-warning-subtle text-warning-emphasis">
+                                                    <i class="bi bi-hourglass-split me-1"></i> Pending Chief Warden
+                                                </span>
+                                            <% } else { %>
+                                                <span class="badge bg-info-subtle text-info">
+                                                    <%= reqItem.status %>
+                                                </span>
+                                            <% } %>
+                                        </td>
+                                        <td class="small text-secondary">
+                                            <%= new Date(reqItem.createdAt).toLocaleDateString() %>
+                                        </td>
+                                        <td class="text-end">
+                                            <a href="/hostel-warden/requirements/<%= reqItem._id %>" class="btn btn-outline-primary btn-sm">
+                                                <i class="bi bi-eye me-1"></i> View Request
+                                            </a>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
