@@ -231,6 +231,7 @@
 
                                     <th>Student</th>
                                     <th>Room</th>
+                                    <th>Type</th>
                                     <th>Category</th>
                                     <th>Status</th>
                                     <th>Action</th>
@@ -251,6 +252,18 @@
 
                                         <td>
                                             <%= complaint.roomNumber %>
+                                        </td>
+
+                                        <td>
+                                            <% if (complaint.complaintType === "floor") { %>
+                                                <span class="badge bg-info-subtle text-info-emphasis">
+                                                    <i class="bi bi-building me-1"></i>Floor
+                                                </span>
+                                            <% } else { %>
+                                                <span class="badge bg-secondary-subtle text-secondary-emphasis">
+                                                    <i class="bi bi-door-closed me-1"></i>Room
+                                                </span>
+                                            <% } %>
                                         </td>
 
                                         <td>

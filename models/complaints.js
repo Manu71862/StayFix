@@ -27,6 +27,12 @@ const complaintSchema = new mongoose.Schema({
         required: true
     },
 
+    complaintType: {
+        type: String,
+        enum: ["room", "floor"],
+        default: "room"
+    },
+
     category: {
         type: String,
         required: true,

@@ -310,9 +310,21 @@
 
                                                     <div>
 
-                                                        <h5 class="fw-semibold mb-1">
-                                                            <%= complaint.category %>
-                                                        </h5>
+                                                        <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                                                            <h5 class="fw-semibold mb-0">
+                                                                <%= complaint.category %>
+                                                            </h5>
+
+                                                            <% if (complaint.complaintType === "floor") { %>
+                                                                <span class="badge bg-info-subtle text-info-emphasis">
+                                                                    <i class="bi bi-building me-1"></i>Floor Complaint
+                                                                </span>
+                                                            <% } else { %>
+                                                                <span class="badge bg-secondary-subtle text-secondary-emphasis">
+                                                                    <i class="bi bi-door-closed me-1"></i>Room Complaint
+                                                                </span>
+                                                            <% } %>
+                                                        </div>
 
                                                         <p class="text-secondary mb-2">
                                                             <%= complaint.description %>

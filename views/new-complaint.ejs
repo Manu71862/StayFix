@@ -73,6 +73,50 @@
                             <div class="mb-3">
 
                                 <label class="form-label fw-medium">
+                                    Complaint Type
+                                </label>
+
+                                <div class="row g-2">
+                                    <div class="col-sm-6">
+                                        <div class="form-check p-3 border rounded-3 bg-white h-100">
+                                            <input
+                                                class="form-check-input ms-0 me-2"
+                                                type="radio"
+                                                name="complaintType"
+                                                id="typeRoom"
+                                                value="room"
+                                                checked
+                                                required>
+                                            <label class="form-check-label fw-medium" for="typeRoom">
+                                                <i class="bi bi-door-closed me-1 text-primary"></i>
+                                                Room Complaint
+                                                <small class="d-block text-secondary fw-normal">Issue inside your assigned room (<%= user.roomNumber %>)</small>
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <div class="form-check p-3 border rounded-3 bg-white h-100">
+                                            <input
+                                                class="form-check-input ms-0 me-2"
+                                                type="radio"
+                                                name="complaintType"
+                                                id="typeFloor"
+                                                value="floor"
+                                                required>
+                                            <label class="form-check-label fw-medium" for="typeFloor">
+                                                <i class="bi bi-building me-1 text-primary"></i>
+                                                Floor Complaint
+                                                <small class="d-block text-secondary fw-normal">Issue in corridor, washroom, or floor area</small>
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+
+                            </div>
+
+                            <div class="mb-3">
+
+                                <label class="form-label fw-medium">
                                     Complaint Category
                                 </label>
 

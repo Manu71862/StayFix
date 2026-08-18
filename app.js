@@ -1362,10 +1362,18 @@ app.post(
         try {
 
             const {
+                complaintType,
                 category,
                 title,
                 description
             } = req.body;
+
+            const allowedTypes = ["room", "floor"];
+            if (!complaintType || !allowedTypes.includes(complaintType)) {
+                return res.status(400).send(
+                    "Invalid complaint type"
+                );
+            }
 
             const allowedCategories = [
                 "Electrical",
@@ -1408,6 +1416,7 @@ app.post(
                 studentName: req.session.user.name,
                 hostel: req.session.user.hostel,
                 roomNumber: req.session.user.roomNumber,
+                complaintType: complaintType,
                 category: category,
                 title: title.trim(),
                 description: description.trim()

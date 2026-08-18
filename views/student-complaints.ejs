@@ -141,6 +141,16 @@
                                                 <%= complaint.title %>
                                             </h5>
 
+                                            <% if (complaint.complaintType === "floor") { %>
+                                                <span class="badge bg-info-subtle text-info-emphasis">
+                                                    <i class="bi bi-building me-1"></i>Floor Complaint
+                                                </span>
+                                            <% } else { %>
+                                                <span class="badge bg-secondary-subtle text-secondary-emphasis">
+                                                    <i class="bi bi-door-closed me-1"></i>Room Complaint
+                                                </span>
+                                            <% } %>
+
                                             <span class="badge bg-light text-dark border">
                                                 <%= complaint.category %>
                                             </span>
