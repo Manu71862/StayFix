@@ -102,6 +102,40 @@
 
                 </div>
 
+                <!-- Filters -->
+                <form method="GET" action="/complaints" class="row g-2 align-items-end mb-4">
+                    <div class="col-12 col-sm-auto">
+                        <label for="filterType" class="form-label small fw-medium text-secondary mb-1">Complaint Type</label>
+                        <select name="type" id="filterType" class="form-select form-select-sm" onchange="this.form.submit()">
+                            <option value="all" <%= (typeof selectedType === 'undefined' || selectedType === 'all') ? 'selected' : '' %>>All</option>
+                            <option value="room" <%= typeof selectedType !== 'undefined' && selectedType === 'room' ? 'selected' : '' %>>Room</option>
+                            <option value="floor" <%= typeof selectedType !== 'undefined' && selectedType === 'floor' ? 'selected' : '' %>>Floor</option>
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-sm-auto">
+                        <label for="filterStatus" class="form-label small fw-medium text-secondary mb-1">Complaint Status</label>
+                        <select name="status" id="filterStatus" class="form-select form-select-sm" onchange="this.form.submit()">
+                            <option value="all" <%= (typeof selectedStatus === 'undefined' || selectedStatus === 'all') ? 'selected' : '' %>>All</option>
+                            <option value="Pending" <%= typeof selectedStatus !== 'undefined' && selectedStatus === 'Pending' ? 'selected' : '' %>>Pending</option>
+                            <option value="In Progress" <%= typeof selectedStatus !== 'undefined' && selectedStatus === 'In Progress' ? 'selected' : '' %>>In Progress</option>
+                            <option value="Resolved" <%= typeof selectedStatus !== 'undefined' && selectedStatus === 'Resolved' ? 'selected' : '' %>>Resolved</option>
+                            <option value="Rejected" <%= typeof selectedStatus !== 'undefined' && selectedStatus === 'Rejected' ? 'selected' : '' %>>Rejected</option>
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-sm-auto d-flex gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <i class="bi bi-funnel me-1"></i> Filter
+                        </button>
+                        <% if ((typeof selectedType !== 'undefined' && selectedType !== 'all') || (typeof selectedStatus !== 'undefined' && selectedStatus !== 'all')) { %>
+                            <a href="/complaints" class="btn btn-outline-secondary btn-sm">
+                                <i class="bi bi-x-circle me-1"></i> Reset
+                            </a>
+                        <% } %>
+                    </div>
+                </form>
+
 
                 <% if (complaints.length === 0) { %>
 
@@ -114,7 +148,11 @@
                         </h6>
 
                         <p class="text-secondary mb-3">
-                            You haven't submitted any complaints yet.
+                            <% if ((typeof selectedType !== 'undefined' && selectedType !== 'all') || (typeof selectedStatus !== 'undefined' && selectedStatus !== 'all')) { %>
+                                No complaints match the selected filter criteria.
+                            <% } else { %>
+                                You haven't submitted any complaints yet.
+                            <% } %>
                         </p>
 
                         <a href="/complaints/new" class="btn btn-primary">

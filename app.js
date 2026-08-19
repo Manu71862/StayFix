@@ -413,6 +413,38 @@ function mustChangePassword(req, res, next) {
     next();
 }
 
+function buildComplaintFilter(query, baseScope = {}) {
+    const filter = { ...baseScope };
+    let selectedType = "all";
+    let selectedStatus = "all";
+
+    if (query && typeof query.type === "string") {
+        const rawType = query.type.trim().toLowerCase();
+        if (rawType === "room" || rawType === "floor") {
+            selectedType = rawType;
+            filter.complaintType = rawType;
+        } else if (rawType === "all" || rawType === "") {
+            selectedType = "all";
+        }
+    }
+
+    if (query && typeof query.status === "string") {
+        const rawStatus = query.status.trim();
+        const validStatuses = ["Pending", "In Progress", "Resolved", "Rejected"];
+        const matchedStatus = validStatuses.find(
+            s => s.toLowerCase() === rawStatus.toLowerCase()
+        );
+        if (matchedStatus) {
+            selectedStatus = matchedStatus;
+            filter.status = matchedStatus;
+        } else if (rawStatus.toLowerCase() === "all" || rawStatus === "") {
+            selectedStatus = "all";
+        }
+    }
+
+    return { filter, selectedType, selectedStatus };
+}
+
 app.get("/", (req, res) => {
     res.render("home");
 });
@@ -1326,15 +1358,23 @@ app.get(
 
         try {
 
-            const complaints = await Complaint.find({
+            const baseScope = {
                 student: req.session.user.id
-            }).sort({
-                createdAt: -1
-            }).lean();
+            };
+
+            const { filter, selectedType, selectedStatus } = buildComplaintFilter(req.query, baseScope);
+
+            const complaints = await Complaint.find(filter)
+                .sort({
+                    createdAt: -1
+                })
+                .lean();
 
             res.render("student-complaints.ejs", {
                 user: req.session.user,
-                complaints: complaints
+                complaints: complaints,
+                selectedType: selectedType,
+                selectedStatus: selectedStatus
             });
 
         } catch (err) {
@@ -1456,15 +1496,24 @@ app.get(
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
 
-            const [complaints, requirementCount, catalogueCount] = await Promise.all([
-                Complaint.find({
-                    hostel: hostel,
-                    roomNumber: {
-                        $regex: "^" + floor
-                    }
-                }).sort({
+            const baseScope = {
+                hostel: hostel,
+                roomNumber: {
+                    $regex: "^" + floor
+                }
+            };
+
+            const { filter, selectedType, selectedStatus } = buildComplaintFilter(req.query, baseScope);
+
+            const [complaints, complaintCount, pendingCount, requirementCount, catalogueCount] = await Promise.all([
+                Complaint.find(filter).sort({
                     createdAt: -1
                 }).lean(),
+                Complaint.countDocuments(baseScope),
+                Complaint.countDocuments({
+                    ...baseScope,
+                    status: "Pending"
+                }),
                 Requirement.countDocuments({
                     hostel: hostel,
                     floor: floor
@@ -1475,14 +1524,6 @@ app.get(
                 })
             ]);
 
-            const complaintCount = complaints.length;
-
-            const pendingCount = complaints.filter(
-                (complaint) => {
-                    return complaint.status === "Pending";
-                }
-            ).length;
-
             res.render(
                 "floor-coordinator-dashboard.ejs",
                 {
@@ -1491,7 +1532,9 @@ app.get(
                     complaintCount: complaintCount,
                     pendingCount: pendingCount,
                     requirementCount: requirementCount,
-                    catalogueCount: catalogueCount
+                    catalogueCount: catalogueCount,
+                    selectedType: selectedType,
+                    selectedStatus: selectedStatus
                 }
             );
 
@@ -1654,31 +1697,30 @@ app.get(
                 );
             }
 
-            const complaints = await Complaint.find({
+            const baseScope = {
                 hostel: hostel
-            }).sort({
-                createdAt: -1
-            }).lean();
+            };
 
-            const complaintCount = complaints.length;
+            const { filter, selectedType, selectedStatus } = buildComplaintFilter(req.query, baseScope);
 
-            const pendingCount = complaints.filter(
-                (complaint) => {
-                    return complaint.status === "Pending";
-                }
-            ).length;
-
-            const inProgressCount = complaints.filter(
-                (complaint) => {
-                    return complaint.status === "In Progress";
-                }
-            ).length;
-
-            const resolvedCount = complaints.filter(
-                (complaint) => {
-                    return complaint.status === "Resolved";
-                }
-            ).length;
+            const [complaints, complaintCount, pendingCount, inProgressCount, resolvedCount] = await Promise.all([
+                Complaint.find(filter).sort({
+                    createdAt: -1
+                }).lean(),
+                Complaint.countDocuments(baseScope),
+                Complaint.countDocuments({
+                    ...baseScope,
+                    status: "Pending"
+                }),
+                Complaint.countDocuments({
+                    ...baseScope,
+                    status: "In Progress"
+                }),
+                Complaint.countDocuments({
+                    ...baseScope,
+                    status: "Resolved"
+                })
+            ]);
 
             res.render(
                 "hostel-warden-dashboard.ejs",
@@ -1688,7 +1730,9 @@ app.get(
                     complaintCount: complaintCount,
                     pendingCount: pendingCount,
                     inProgressCount: inProgressCount,
-                    resolvedCount: resolvedCount
+                    resolvedCount: resolvedCount,
+                    selectedType: selectedType,
+                    selectedStatus: selectedStatus
                 }
             );
 
@@ -1852,30 +1896,25 @@ app.get(
 
         try {
 
-            const complaints = await Complaint.find({})
-                .sort({
+            const baseScope = {};
+
+            const { filter, selectedType, selectedStatus } = buildComplaintFilter(req.query, baseScope);
+
+            const [complaints, complaintCount, pendingCount, inProgressCount, resolvedCount] = await Promise.all([
+                Complaint.find(filter).sort({
                     createdAt: -1
-                }).lean();
-
-            const complaintCount = complaints.length;
-
-            const pendingCount = complaints.filter(
-                (complaint) => {
-                    return complaint.status === "Pending";
-                }
-            ).length;
-
-            const inProgressCount = complaints.filter(
-                (complaint) => {
-                    return complaint.status === "In Progress";
-                }
-            ).length;
-
-            const resolvedCount = complaints.filter(
-                (complaint) => {
-                    return complaint.status === "Resolved";
-                }
-            ).length;
+                }).lean(),
+                Complaint.countDocuments(baseScope),
+                Complaint.countDocuments({
+                    status: "Pending"
+                }),
+                Complaint.countDocuments({
+                    status: "In Progress"
+                }),
+                Complaint.countDocuments({
+                    status: "Resolved"
+                })
+            ]);
 
             res.render(
                 "chief-warden-dashboard.ejs",
@@ -1885,7 +1924,9 @@ app.get(
                     complaintCount: complaintCount,
                     pendingCount: pendingCount,
                     inProgressCount: inProgressCount,
-                    resolvedCount: resolvedCount
+                    resolvedCount: resolvedCount,
+                    selectedType: selectedType,
+                    selectedStatus: selectedStatus
                 }
             );
 
