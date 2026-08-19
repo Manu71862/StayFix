@@ -2116,6 +2116,82 @@ async function getHostelApprovedAssetAggregations(hostel) {
     ]);
 }
 
+async function getCampusApprovedAssetAggregations() {
+    return await Requirement.aggregate([
+        {
+            $match: {
+                status: { $in: ["Pending Chief Warden", "Approved"] },
+                history: {
+                    $elemMatch: {
+                        stage: "hostel_warden",
+                        action: "Approved"
+                    }
+                }
+            }
+        },
+        {
+            $group: {
+                _id: {
+                    itemName: "$itemName",
+                    itemCategory: "$itemCategory"
+                },
+                itemName: { $first: "$itemName" },
+                itemCategory: { $first: "$itemCategory" },
+                catalogueItem: { $first: "$catalogueItem" },
+                mvhrQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$hostel", "MVHR Hostel"] }, "$quantity", 0]
+                    }
+                },
+                srkQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$hostel", "SRK Hostel"] }, "$quantity", 0]
+                    }
+                },
+                kalpanaQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$hostel", "Kalpana Chawla Hostel"] }, "$quantity", 0]
+                    }
+                },
+                totalQuantity: { $sum: "$quantity" },
+                requestCount: { $sum: 1 },
+                pendingChiefWardenQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Pending Chief Warden"] }, "$quantity", 0]
+                    }
+                },
+                approvedQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Approved"] }, "$quantity", 0]
+                    }
+                },
+                hostels: { $addToSet: "$hostel" },
+                rooms: { $addToSet: "$roomNumber" }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                itemName: 1,
+                itemCategory: 1,
+                catalogueItem: 1,
+                mvhrQuantity: 1,
+                srkQuantity: 1,
+                kalpanaQuantity: 1,
+                totalQuantity: 1,
+                requestCount: 1,
+                pendingChiefWardenQuantity: 1,
+                approvedQuantity: 1,
+                hostels: 1,
+                hostelCount: { $size: "$hostels" },
+                roomCount: { $size: "$rooms" },
+                rooms: 1
+            }
+        },
+        { $sort: { totalQuantity: -1, itemName: 1 } }
+    ]);
+}
+
 // =====================================================
 // FLOOR COORDINATOR: CATALOGUE ROUTES
 // =====================================================
@@ -2825,6 +2901,56 @@ app.get(
                 user: req.session.user,
                 requirements: requirements,
                 aggregations: aggregations
+            });
+        } catch (err) {
+            console.log(err);
+            res.status(500).send("Something went wrong");
+        }
+    }
+);
+
+app.get(
+    "/chief-warden/approved-assets",
+    mustChangePassword,
+    async (req, res) => {
+        if (!req.session.user || req.session.user.role !== "chief_warden") {
+            return res.redirect("/login");
+        }
+
+        try {
+            const selectedItem = req.query.item ? req.query.item.trim() : null;
+            const selectedCategory = req.query.category ? req.query.category.trim() : null;
+
+            const approvedMatchFilter = {
+                status: { $in: ["Pending Chief Warden", "Approved"] },
+                history: {
+                    $elemMatch: {
+                        stage: "hostel_warden",
+                        action: "Approved"
+                    }
+                }
+            };
+
+            const itemFilter = { ...approvedMatchFilter };
+            if (selectedItem) {
+                itemFilter.itemName = selectedItem;
+            }
+            if (selectedCategory) {
+                itemFilter.itemCategory = selectedCategory;
+            }
+
+            const [approvedAggregations, approvedRequirements] = await Promise.all([
+                getCampusApprovedAssetAggregations(),
+                Requirement.find(itemFilter).sort({ createdAt: -1 }).lean()
+            ]);
+
+            res.render("chief-warden-approved-assets.ejs", {
+                user: req.session.user,
+                aggregations: approvedAggregations,
+                requirements: approvedRequirements,
+                selectedItem: selectedItem,
+                selectedCategory: selectedCategory,
+                csrfToken: res.locals.csrfToken
             });
         } catch (err) {
             console.log(err);
