@@ -223,15 +223,30 @@
 
                     </div>
 
+                    <% const isFilterActive = ((typeof selectedHostel !== 'undefined' && selectedHostel !== 'all') || (typeof selectedType !== 'undefined' && selectedType !== 'all') || (typeof selectedStatus !== 'undefined' && selectedStatus !== 'all')); %>
                     <span class="text-secondary mt-2 mt-md-0">
                         <i class="bi bi-list-ul me-1"></i>
-                        <%= complaints.length %> complaints
+                        <% if (isFilterActive) { %>
+                            <%= complaints.length %> matching <%= complaints.length === 1 ? 'complaint' : 'complaints' %>
+                        <% } else { %>
+                            Showing <%= Math.min(complaints.length, 10) %> of <%= complaintCount %> complaints
+                        <% } %>
                     </span>
 
                 </div>
 
                 <!-- Filters -->
                 <form method="GET" action="/chief-warden/dashboard" class="row g-2 align-items-end mb-4">
+                    <div class="col-12 col-sm-auto">
+                        <label for="filterHostel" class="form-label small fw-medium text-secondary mb-1">Hostel</label>
+                        <select name="hostel" id="filterHostel" class="form-select form-select-sm" onchange="this.form.submit()">
+                            <option value="all" <%= (typeof selectedHostel === 'undefined' || selectedHostel === 'all') ? 'selected' : '' %>>All Hostels</option>
+                            <option value="MVHR Hostel" <%= typeof selectedHostel !== 'undefined' && selectedHostel === 'MVHR Hostel' ? 'selected' : '' %>>MVHR Hostel</option>
+                            <option value="SRK Hostel" <%= typeof selectedHostel !== 'undefined' && selectedHostel === 'SRK Hostel' ? 'selected' : '' %>>SRK Hostel</option>
+                            <option value="Kalpana Chawla Hostel" <%= typeof selectedHostel !== 'undefined' && selectedHostel === 'Kalpana Chawla Hostel' ? 'selected' : '' %>>Kalpana Chawla Hostel</option>
+                        </select>
+                    </div>
+
                     <div class="col-12 col-sm-auto">
                         <label for="filterType" class="form-label small fw-medium text-secondary mb-1">Complaint Type</label>
                         <select name="type" id="filterType" class="form-select form-select-sm" onchange="this.form.submit()">
@@ -256,7 +271,7 @@
                         <button type="submit" class="btn btn-primary btn-sm">
                             <i class="bi bi-funnel me-1"></i> Filter
                         </button>
-                        <% if ((typeof selectedType !== 'undefined' && selectedType !== 'all') || (typeof selectedStatus !== 'undefined' && selectedStatus !== 'all')) { %>
+                        <% if (isFilterActive) { %>
                             <a href="/chief-warden/dashboard" class="btn btn-outline-secondary btn-sm">
                                 <i class="bi bi-x-circle me-1"></i> Reset
                             </a>
@@ -276,7 +291,7 @@
                         </h5>
 
                         <p class="text-secondary mb-0">
-                            <% if ((typeof selectedType !== 'undefined' && selectedType !== 'all') || (typeof selectedStatus !== 'undefined' && selectedStatus !== 'all')) { %>
+                            <% if (isFilterActive) { %>
                                 No complaints match the selected filter criteria.
                             <% } else { %>
                                 No complaints to display.
@@ -295,6 +310,7 @@
 
                                 <tr>
 
+                                    <th>Hostel</th>
                                     <th>Student</th>
                                     <th>Room</th>
                                     <th>Type</th>
@@ -308,9 +324,16 @@
 
                             <tbody>
 
-                                <% complaints.slice(0, 10).forEach((complaint) => { %>
+                                <% const displayComplaints = isFilterActive ? complaints : complaints.slice(0, 10); %>
+                                <% displayComplaints.forEach((complaint) => { %>
 
                                     <tr>
+
+                                        <td>
+                                            <span class="badge bg-light text-dark border">
+                                                <%= complaint.hostel %>
+                                            </span>
+                                        </td>
 
                                         <td>
                                             <%= complaint.studentName %>

@@ -417,6 +417,28 @@ function buildComplaintFilter(query, baseScope = {}) {
     const filter = { ...baseScope };
     let selectedType = "all";
     let selectedStatus = "all";
+    let selectedHostel = "all";
+
+    const validHostels = [
+        "MVHR Hostel",
+        "SRK Hostel",
+        "Kalpana Chawla Hostel"
+    ];
+
+    if (query && typeof query.hostel === "string") {
+        const rawHostel = query.hostel.trim();
+        const matchedHostel = validHostels.find(
+            h => h.toLowerCase() === rawHostel.toLowerCase()
+        );
+        if (matchedHostel) {
+            selectedHostel = matchedHostel;
+            if (!baseScope.hostel) {
+                filter.hostel = matchedHostel;
+            }
+        } else if (rawHostel.toLowerCase() === "all" || rawHostel === "") {
+            selectedHostel = "all";
+        }
+    }
 
     if (query && typeof query.type === "string") {
         const rawType = query.type.trim().toLowerCase();
@@ -442,7 +464,7 @@ function buildComplaintFilter(query, baseScope = {}) {
         }
     }
 
-    return { filter, selectedType, selectedStatus };
+    return { filter, selectedType, selectedStatus, selectedHostel };
 }
 
 app.get("/", (req, res) => {
@@ -1898,7 +1920,7 @@ app.get(
 
             const baseScope = {};
 
-            const { filter, selectedType, selectedStatus } = buildComplaintFilter(req.query, baseScope);
+            const { filter, selectedType, selectedStatus, selectedHostel } = buildComplaintFilter(req.query, baseScope);
 
             const [complaints, complaintCount, pendingCount, inProgressCount, resolvedCount] = await Promise.all([
                 Complaint.find(filter).sort({
@@ -1926,7 +1948,8 @@ app.get(
                     inProgressCount: inProgressCount,
                     resolvedCount: resolvedCount,
                     selectedType: selectedType,
-                    selectedStatus: selectedStatus
+                    selectedStatus: selectedStatus,
+                    selectedHostel: selectedHostel
                 }
             );
 
