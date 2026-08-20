@@ -1725,10 +1725,22 @@ app.get(
 
             const { filter, selectedType, selectedStatus } = buildComplaintFilter(req.query, baseScope);
 
-            const [complaints, complaintCount, pendingCount, inProgressCount, resolvedCount] = await Promise.all([
-                Complaint.find(filter).sort({
-                    createdAt: -1
-                }).lean(),
+            let page = parseInt(req.query.page, 10);
+            if (isNaN(page) || page < 1) {
+                page = 1;
+            }
+            const limit = 30;
+            const skip = (page - 1) * limit;
+
+            const [complaints, totalComplaints, complaintCount, pendingCount, inProgressCount, resolvedCount] = await Promise.all([
+                Complaint.find(filter)
+                    .sort({
+                        createdAt: -1
+                    })
+                    .skip(skip)
+                    .limit(limit)
+                    .lean(),
+                Complaint.countDocuments(filter),
                 Complaint.countDocuments(baseScope),
                 Complaint.countDocuments({
                     ...baseScope,
@@ -1744,11 +1756,16 @@ app.get(
                 })
             ]);
 
+            const totalPages = Math.max(1, Math.ceil(totalComplaints / limit));
+
             res.render(
                 "hostel-warden-dashboard.ejs",
                 {
                     user: req.session.user,
                     complaints: complaints,
+                    currentPage: page,
+                    totalPages: totalPages,
+                    totalComplaints: totalComplaints,
                     complaintCount: complaintCount,
                     pendingCount: pendingCount,
                     inProgressCount: inProgressCount,
