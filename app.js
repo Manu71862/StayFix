@@ -21,6 +21,8 @@ const session = require("express-session");
 const rateLimit = require("express-rate-limit");
 const cookieParser = require("cookie-parser");
 const { doubleCsrf } = require("csrf-csrf");
+const AppError = require("./utils/AppError");
+const errorHandler = require("./middleware/errorHandler");
 
 // =====================================================
 // BREVO CONFIGURATION
@@ -3238,15 +3240,12 @@ app.get("/api/rooms", async (req, res) => {
 
 });
 
-app.use((err, req, res, next) => {
-    if (
-        err !== invalidCsrfTokenError ||
-        !req.accepts("html")
-    ) {
-        return next(err);
-    }
-
-    res.redirect("/login?expired=1");
+// 404 Catch-all handler for undefined routes
+app.use((req, res, next) => {
+    next(new AppError(`The requested URL ${req.originalUrl} was not found on this server.`, 404));
 });
+
+// Centralized Global Error Handler
+app.use(errorHandler(invalidCsrfTokenError));
 
 startServer();
