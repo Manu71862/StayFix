@@ -74,9 +74,13 @@ const complaintSchema = new mongoose.Schema({
     }
 });
 
-complaintSchema.index({ student: 1 });
+complaintSchema.index({ student: 1, createdAt: -1 });
 complaintSchema.index({ hostel: 1, roomNumber: 1 });
+complaintSchema.index({ hostel: 1, createdAt: -1 });
+complaintSchema.index({ hostel: 1, status: 1, createdAt: -1 });
+complaintSchema.index({ hostel: 1, complaintType: 1, status: 1, createdAt: -1 });
 complaintSchema.index({ status: 1, createdAt: -1 });
+complaintSchema.index({ createdAt: -1 });
 
 const Complaint = mongoose.model("Complaint", complaintSchema);
 

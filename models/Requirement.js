@@ -132,11 +132,12 @@ const requirementSchema = new mongoose.Schema({
     }
 });
 
-requirementSchema.index({ hostel: 1, roomNumber: 1 });
-requirementSchema.index({ hostel: 1, floor: 1, currentStage: 1 });
-requirementSchema.index({ hostel: 1, currentStage: 1 });
-requirementSchema.index({ currentStage: 1, status: 1 });
 requirementSchema.index({ student: 1, createdAt: -1 });
+requirementSchema.index({ hostel: 1, floor: 1, createdAt: -1 });
+requirementSchema.index({ hostel: 1, createdAt: -1 });
+requirementSchema.index({ hostel: 1, status: 1, createdAt: -1 });
+requirementSchema.index({ currentStage: 1, hostel: 1 });
+requirementSchema.index({ status: 1, createdAt: -1 });
 
 const Requirement = mongoose.model("Requirement", requirementSchema);
 
