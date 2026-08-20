@@ -2256,6 +2256,84 @@ async function getCampusApprovedAssetAggregations() {
     ]);
 }
 
+async function getChiefWardenHostelSummary() {
+    const rawResults = await Requirement.aggregate([
+        {
+            $match: {
+                status: { $in: ["Pending Chief Warden", "Approved"] },
+                history: {
+                    $elemMatch: {
+                        stage: "hostel_warden",
+                        action: "Approved"
+                    }
+                }
+            }
+        },
+        {
+            $group: {
+                _id: "$hostel",
+                requirementCount: { $sum: 1 },
+                totalUnits: { $sum: "$quantity" },
+                pendingChiefWardenUnits: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Pending Chief Warden"] }, "$quantity", 0]
+                    }
+                },
+                approvedUnits: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Approved"] }, "$quantity", 0]
+                    }
+                }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                hostel: "$_id",
+                requirementCount: 1,
+                totalUnits: 1,
+                pendingChiefWardenUnits: 1,
+                approvedUnits: 1
+            }
+        }
+    ]);
+
+    const hostelOrder = ["MVHR Hostel", "SRK Hostel", "Kalpana Chawla Hostel"];
+    const hostelMap = {};
+    rawResults.forEach(item => {
+        if (item.hostel) {
+            hostelMap[item.hostel] = item;
+        }
+    });
+
+    const hostels = hostelOrder.map(hostelName => {
+        return hostelMap[hostelName] || {
+            hostel: hostelName,
+            requirementCount: 0,
+            totalUnits: 0,
+            pendingChiefWardenUnits: 0,
+            approvedUnits: 0
+        };
+    });
+
+    const total = hostels.reduce((acc, curr) => ({
+        requirementCount: acc.requirementCount + curr.requirementCount,
+        totalUnits: acc.totalUnits + curr.totalUnits,
+        pendingChiefWardenUnits: acc.pendingChiefWardenUnits + curr.pendingChiefWardenUnits,
+        approvedUnits: acc.approvedUnits + curr.approvedUnits
+    }), {
+        requirementCount: 0,
+        totalUnits: 0,
+        pendingChiefWardenUnits: 0,
+        approvedUnits: 0
+    });
+
+    return {
+        hostels,
+        total
+    };
+}
+
 // =====================================================
 // FLOOR COORDINATOR: CATALOGUE ROUTES
 // =====================================================
@@ -2954,17 +3032,29 @@ app.get(
         }
 
         try {
-            const [requirements, aggregations] = await Promise.all([
-                Requirement.find({}).sort({
+            const approvedMatchFilter = {
+                status: { $in: ["Pending Chief Warden", "Approved"] },
+                history: {
+                    $elemMatch: {
+                        stage: "hostel_warden",
+                        action: "Approved"
+                    }
+                }
+            };
+
+            const [requirements, aggregations, hostelSummary] = await Promise.all([
+                Requirement.find(approvedMatchFilter).sort({
                     createdAt: -1
                 }).lean(),
-                getRequirementAggregations({})
+                getRequirementAggregations(approvedMatchFilter),
+                getChiefWardenHostelSummary()
             ]);
 
             res.render("chief-warden-requirements.ejs", {
                 user: req.session.user,
                 requirements: requirements,
-                aggregations: aggregations
+                aggregations: aggregations,
+                hostelSummary: hostelSummary
             });
         } catch (err) {
             console.log(err);
@@ -3053,53 +3143,11 @@ app.get(
 app.post(
     "/chief-warden/requirements/:id/review",
     mustChangePassword,
-    async (req, res) => {
+    (req, res) => {
         if (!req.session.user || req.session.user.role !== "chief_warden") {
             return res.redirect("/login");
         }
-
-        try {
-            const { action, remarks } = req.body;
-
-            const allowedActions = ["Approved", "Rejected"];
-            if (!allowedActions.includes(action)) {
-                return res.status(400).send("Invalid review action");
-            }
-
-            const requirement = await Requirement.findById(req.params.id);
-
-            if (!requirement) {
-                return res.status(404).send("Requirement not found");
-            }
-
-            if (requirement.currentStage !== "chief_warden") {
-                return res.status(400).send("This requirement is not pending Chief Warden review");
-            }
-
-            requirement.history.push({
-                stage: "chief_warden",
-                action: action,
-                reviewedBy: req.session.user.id,
-                reviewerName: req.session.user.name,
-                reviewerRole: req.session.user.role,
-                remarks: remarks ? remarks.trim() : "",
-                reviewedAt: new Date()
-            });
-
-            if (action === "Approved") {
-                requirement.currentStage = "completed";
-                requirement.status = "Approved";
-            } else {
-                requirement.currentStage = "completed";
-                requirement.status = "Rejected by Chief Warden";
-            }
-
-            await requirement.save();
-            res.redirect("/chief-warden/requirements/" + req.params.id);
-        } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
-        }
+        return res.status(403).send("Forbidden: Chief Warden requirements workflow is view-only. Approvals and rejections cannot be performed at this stage.");
     }
 );
 
