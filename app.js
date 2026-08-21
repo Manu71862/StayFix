@@ -2334,7 +2334,7 @@ async function getChiefWardenHostelSummary() {
         }
     ]);
 
-    const hostelOrder = ["MVHR Hostel", "SRK Hostel", "Kalpana Chawla Hostel"];
+    const hostelOrder = await getDynamicHostelList();
     const hostelMap = {};
     rawResults.forEach(item => {
         if (item.hostel) {
@@ -2367,6 +2367,180 @@ async function getChiefWardenHostelSummary() {
     return {
         hostels,
         total
+    };
+}
+
+const STANDARD_HOSTELS = [
+    "MVHR Hostel",
+    "SRK Hostel",
+    "Kalpana Chawla Hostel"
+];
+
+async function getDynamicHostelList() {
+    const distinctHostels = await Requirement.distinct("hostel");
+    const ordered = [...STANDARD_HOSTELS];
+    distinctHostels.forEach(h => {
+        if (h && !ordered.includes(h)) {
+            ordered.push(h);
+        }
+    });
+    return ordered;
+}
+
+async function getHostelWardenRequirementAggregations(hostel) {
+    return await Requirement.aggregate([
+        {
+            $match: {
+                hostel: hostel,
+                currentStage: "hostel_warden",
+                status: "Pending Hostel Warden"
+            }
+        },
+        {
+            $group: {
+                _id: {
+                    itemName: "$itemName",
+                    itemCategory: "$itemCategory"
+                },
+                totalQuantity: { $sum: "$quantity" },
+                requestCount: { $sum: 1 }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                itemName: "$_id.itemName",
+                itemCategory: "$_id.itemCategory",
+                totalQuantity: 1,
+                requestCount: 1
+            }
+        },
+        { $sort: { totalQuantity: -1, itemName: 1 } }
+    ]);
+}
+
+async function getChiefWardenAssetMatrix() {
+    const matchFilter = {
+        status: { $in: ["Pending Chief Warden", "Approved"] },
+        history: {
+            $elemMatch: {
+                stage: "hostel_warden",
+                action: "Approved"
+            }
+        }
+    };
+
+    const rawMatrix = await Requirement.aggregate([
+        { $match: matchFilter },
+        {
+            $group: {
+                _id: {
+                    itemName: "$itemName",
+                    itemCategory: "$itemCategory",
+                    hostel: "$hostel"
+                },
+                quantity: { $sum: "$quantity" },
+                requestCount: { $sum: 1 },
+                pendingChiefWardenQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Pending Chief Warden"] }, "$quantity", 0]
+                    }
+                },
+                approvedQuantity: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", "Approved"] }, "$quantity", 0]
+                    }
+                }
+            }
+        },
+        {
+            $group: {
+                _id: {
+                    itemName: "$_id.itemName",
+                    itemCategory: "$_id.itemCategory"
+                },
+                hostelData: {
+                    $push: {
+                        hostel: "$_id.hostel",
+                        quantity: "$quantity",
+                        requestCount: "$requestCount",
+                        pendingChiefWardenQuantity: "$pendingChiefWardenQuantity",
+                        approvedQuantity: "$approvedQuantity"
+                    }
+                },
+                totalQuantity: { $sum: "$quantity" },
+                totalRequests: { $sum: "$requestCount" },
+                pendingChiefWardenQuantity: { $sum: "$pendingChiefWardenQuantity" },
+                approvedQuantity: { $sum: "$approvedQuantity" }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                itemName: "$_id.itemName",
+                itemCategory: "$_id.itemCategory",
+                hostelData: 1,
+                totalQuantity: 1,
+                totalRequests: 1,
+                pendingChiefWardenQuantity: 1,
+                approvedQuantity: 1
+            }
+        },
+        {
+            $sort: { totalQuantity: -1, itemName: 1 }
+        }
+    ]);
+
+    const hostelList = await getDynamicHostelList();
+
+    const matrix = rawMatrix.map(row => {
+        const hostelQuantities = {};
+        hostelList.forEach(h => {
+            hostelQuantities[h] = 0;
+        });
+
+        row.hostelData.forEach(item => {
+            if (item.hostel) {
+                hostelQuantities[item.hostel] = item.quantity;
+            }
+        });
+
+        return {
+            itemName: row.itemName,
+            itemCategory: row.itemCategory,
+            hostelQuantities: hostelQuantities,
+            totalQuantity: row.totalQuantity,
+            totalRequests: row.totalRequests,
+            pendingChiefWardenQuantity: row.pendingChiefWardenQuantity,
+            approvedQuantity: row.approvedQuantity
+        };
+    });
+
+    const hostelColumnTotals = {};
+    hostelList.forEach(h => {
+        hostelColumnTotals[h] = 0;
+    });
+
+    let grandTotal = 0;
+    let grandPendingUnits = 0;
+    let grandApprovedUnits = 0;
+
+    matrix.forEach(row => {
+        hostelList.forEach(h => {
+            hostelColumnTotals[h] += (row.hostelQuantities[h] || 0);
+        });
+        grandTotal += row.totalQuantity;
+        grandPendingUnits += row.pendingChiefWardenQuantity;
+        grandApprovedUnits += row.approvedQuantity;
+    });
+
+    return {
+        hostelList,
+        matrix,
+        hostelColumnTotals,
+        grandTotal,
+        grandPendingUnits,
+        grandApprovedUnits
     };
 }
 
@@ -2835,21 +3009,45 @@ app.get(
                 return res.status(403).send("Access denied: No valid hostel assigned to this warden account");
             }
 
-            const [requirements, aggregations] = await Promise.all([
-                Requirement.find({
-                    hostel: hostel
-                }).sort({
-                    createdAt: -1
-                }).lean(),
-                getRequirementAggregations({
-                    hostel: hostel
-                })
+            const [aggregations, forwardedStats] = await Promise.all([
+                getHostelWardenRequirementAggregations(hostel),
+                Requirement.aggregate([
+                    {
+                        $match: {
+                            hostel: hostel,
+                            status: { $in: ["Pending Chief Warden", "Approved"] },
+                            history: {
+                                $elemMatch: {
+                                    stage: "hostel_warden",
+                                    action: "Approved"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        $group: {
+                            _id: null,
+                            totalUnits: { $sum: "$quantity" },
+                            count: { $sum: 1 }
+                        }
+                    }
+                ])
             ]);
+
+            const totalPendingUnits = aggregations.reduce((acc, curr) => acc + curr.totalQuantity, 0);
+            const totalPendingRequests = aggregations.reduce((acc, curr) => acc + curr.requestCount, 0);
+            const distinctItemCount = aggregations.length;
+            const forwardedUnits = forwardedStats.length > 0 ? forwardedStats[0].totalUnits : 0;
+            const forwardedCount = forwardedStats.length > 0 ? forwardedStats[0].count : 0;
 
             res.render("hostel-warden-requirements.ejs", {
                 user: req.session.user,
-                requirements: requirements,
                 aggregations: aggregations,
+                totalPendingUnits: totalPendingUnits,
+                totalPendingRequests: totalPendingRequests,
+                distinctItemCount: distinctItemCount,
+                forwardedUnits: forwardedUnits,
+                forwardedCount: forwardedCount,
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
@@ -3068,28 +3266,19 @@ app.get(
         }
 
         try {
-            const approvedMatchFilter = {
-                status: { $in: ["Pending Chief Warden", "Approved"] },
-                history: {
-                    $elemMatch: {
-                        stage: "hostel_warden",
-                        action: "Approved"
-                    }
-                }
-            };
-
-            const [requirements, aggregations, hostelSummary] = await Promise.all([
-                Requirement.find(approvedMatchFilter).sort({
-                    createdAt: -1
-                }).lean(),
-                getRequirementAggregations(approvedMatchFilter),
+            const [assetMatrix, hostelSummary] = await Promise.all([
+                getChiefWardenAssetMatrix(),
                 getChiefWardenHostelSummary()
             ]);
 
             res.render("chief-warden-requirements.ejs", {
                 user: req.session.user,
-                requirements: requirements,
-                aggregations: aggregations,
+                hostelList: assetMatrix.hostelList,
+                matrix: assetMatrix.matrix,
+                hostelColumnTotals: assetMatrix.hostelColumnTotals,
+                grandTotal: assetMatrix.grandTotal,
+                grandPendingUnits: assetMatrix.grandPendingUnits,
+                grandApprovedUnits: assetMatrix.grandApprovedUnits,
                 hostelSummary: hostelSummary
             });
         } catch (err) {
