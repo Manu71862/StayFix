@@ -222,3 +222,19 @@ body {
         justify-content: flex-start;
     }
 }
+
+/* =====================================================
+   CLICK LOCK & ACTION BUTTON STATES
+   ===================================================== */
+.btn.is-loading,
+.btn[data-click-locked="true"],
+a.btn.is-loading,
+a.btn[data-click-locked="true"] {
+    pointer-events: none !important;
+    opacity: 0.75 !important;
+    cursor: not-allowed !important;
+}
+
+.btn .spinner-border-sm {
+    vertical-align: -0.125em;
+}

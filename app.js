@@ -1287,6 +1287,27 @@ app.post("/change-password", async (req, res) => {
         );
 
         if (!passwordMatches) {
+            // Check if this is a duplicate request and password was already updated to newPassword
+            const alreadyUpdated = await bcrypt.compare(
+                newPassword,
+                user.password
+            );
+
+            if (alreadyUpdated) {
+                req.session.user.mustChangePassword = false;
+                if (user.role === "student") {
+                    return res.redirect("/student/dashboard");
+                } else if (user.role === "floor_coordinator") {
+                    return res.redirect("/floor-coordinator/dashboard");
+                } else if (user.role === "hostel_warden") {
+                    return res.redirect("/hostel-warden/dashboard");
+                } else if (user.role === "chief_warden") {
+                    return res.redirect("/chief-warden/dashboard");
+                } else {
+                    return res.redirect("/");
+                }
+            }
+
             return res.send("Current password is incorrect");
         }
 
@@ -1475,6 +1496,21 @@ app.post(
                 );
             }
 
+            // Server-side duplicate prevention: check if identical pending complaint already exists in database
+            const existingPendingComplaint = await Complaint.findOne({
+                student: req.session.user.id,
+                complaintType: complaintType,
+                category: category,
+                title: title.trim(),
+                description: description.trim(),
+                status: "Pending"
+            });
+
+            if (existingPendingComplaint) {
+                console.log("Duplicate complaint submission safely ignored");
+                return res.redirect("/student/dashboard");
+            }
+
             const newComplaint = new Complaint({
                 student: req.session.user.id,
                 studentName: req.session.user.name,
@@ -1658,23 +1694,36 @@ app.post(
                 );
             }
 
-            const complaint = await Complaint.findOne({
-                _id: req.params.id,
-                hostel: hostel,
-                roomNumber: {
-                    $regex: "^" + floor
+            // Atomic conditional update ensuring duplicate requests cannot perform redundant mutations
+            const updateResult = await Complaint.updateOne(
+                {
+                    _id: req.params.id,
+                    hostel: hostel,
+                    roomNumber: {
+                        $regex: "^" + floor
+                    },
+                    status: { $ne: status }
+                },
+                {
+                    $set: { status: status }
                 }
-            });
+            );
 
-            if (!complaint) {
-                return res.status(404).send(
-                    "Complaint not found"
-                );
+            if (updateResult.modifiedCount === 0) {
+                const existing = await Complaint.findOne({
+                    _id: req.params.id,
+                    hostel: hostel,
+                    roomNumber: {
+                        $regex: "^" + floor
+                    }
+                });
+
+                if (!existing) {
+                    return res.status(404).send("Complaint not found");
+                }
+                // Record exists and is already in the requested status (duplicate request) -> redirect safely
+                return res.redirect("/floor-coordinator/complaints/" + req.params.id);
             }
-
-            complaint.status = status;
-
-            await complaint.save();
 
             res.redirect(
                 "/floor-coordinator/complaints/" +
@@ -1891,19 +1940,30 @@ app.post(
                 );
             }
 
-            const complaint = await Complaint.findOne({
-                _id: req.params.id,
-                hostel: hostel
-            });
+            // Atomic conditional update ensuring duplicate requests cannot perform redundant mutations
+            const updateResult = await Complaint.updateOne(
+                {
+                    _id: req.params.id,
+                    hostel: hostel,
+                    status: { $ne: status }
+                },
+                {
+                    $set: { status: status }
+                }
+            );
 
-            if (!complaint) {
-                return res.status(404).send(
-                    "Complaint not found"
-                );
+            if (updateResult.modifiedCount === 0) {
+                const existing = await Complaint.findOne({
+                    _id: req.params.id,
+                    hostel: hostel
+                });
+
+                if (!existing) {
+                    return res.status(404).send("Complaint not found");
+                }
+                // Record exists and is already in the requested status (duplicate request) -> redirect safely
+                return res.redirect("/hostel-warden/complaints/" + req.params.id);
             }
-
-            complaint.status = status;
-            await complaint.save();
 
             res.redirect(
                 "/hostel-warden/complaints/" +
@@ -2076,22 +2136,25 @@ app.post(
                 );
             }
 
-            const complaint = await Complaint.findById(
-                req.params.id
-            );
-
-            if (!complaint) {
-                return res.status(404).send(
-                    "Complaint not found"
-                );
-            }
-
-            await Complaint.findByIdAndUpdate(
-                req.params.id,
+            // Atomic conditional update ensuring duplicate requests cannot perform redundant mutations
+            const updateResult = await Complaint.updateOne(
                 {
-                    status: status
+                    _id: req.params.id,
+                    status: { $ne: status }
+                },
+                {
+                    $set: { status: status }
                 }
             );
+
+            if (updateResult.modifiedCount === 0) {
+                const existing = await Complaint.findById(req.params.id);
+                if (!existing) {
+                    return res.status(404).send("Complaint not found");
+                }
+                // Record exists and is already in the requested status (duplicate request) -> redirect safely
+                return res.redirect("/chief-warden/complaints/" + req.params.id);
+            }
 
             res.redirect(
                 "/chief-warden/complaints/" +
@@ -2636,6 +2699,10 @@ app.post(
             await newItem.save();
             res.redirect("/floor-coordinator/catalogue");
         } catch (err) {
+            if (err.code === 11000) {
+                // If a duplicate request arrived and the item was already created, redirect safely to catalogue
+                return res.redirect("/floor-coordinator/catalogue");
+            }
             console.log(err);
             res.status(500).send("Something went wrong");
         }
@@ -2695,6 +2762,9 @@ app.post(
             await item.save();
             res.redirect("/floor-coordinator/catalogue");
         } catch (err) {
+            if (err.code === 11000) {
+                return res.status(400).send("A catalogue item with this name already exists for your floor");
+            }
             console.log(err);
             res.status(500).send("Something went wrong");
         }
@@ -2712,19 +2782,52 @@ app.post(
         try {
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
+            const { action } = req.body;
 
-            const item = await RequirementItem.findOne({
-                _id: req.params.id,
-                hostel: hostel,
-                floor: floor
-            });
+            const targetActive = action === "enable" ? true : (action === "disable" ? false : null);
 
-            if (!item) {
-                return res.status(404).send("Catalogue item not found or unauthorized");
+            if (targetActive !== null) {
+                // Atomic conditional update ensuring duplicate requests do not toggle back and forth
+                const updateResult = await RequirementItem.updateOne(
+                    {
+                        _id: req.params.id,
+                        hostel: hostel,
+                        floor: floor,
+                        isActive: !targetActive
+                    },
+                    {
+                        $set: { isActive: targetActive }
+                    }
+                );
+
+                if (updateResult.modifiedCount === 0) {
+                    const existing = await RequirementItem.findOne({
+                        _id: req.params.id,
+                        hostel: hostel,
+                        floor: floor
+                    });
+
+                    if (!existing) {
+                        return res.status(404).send("Catalogue item not found or unauthorized");
+                    }
+
+                    // Already in requested state (duplicate request) -> redirect safely
+                    return res.redirect("/floor-coordinator/catalogue");
+                }
+            } else {
+                const item = await RequirementItem.findOne({
+                    _id: req.params.id,
+                    hostel: hostel,
+                    floor: floor
+                });
+
+                if (!item) {
+                    return res.status(404).send("Catalogue item not found or unauthorized");
+                }
+
+                item.isActive = !item.isActive;
+                await item.save();
             }
-
-            item.isActive = !item.isActive;
-            await item.save();
 
             res.redirect("/floor-coordinator/catalogue");
         } catch (err) {
@@ -2823,6 +2926,21 @@ app.post(
 
             if (!reason || reason.trim().length < 5 || reason.trim().length > 1000) {
                 return res.status(400).send("Reason must be between 5 and 1000 characters");
+            }
+
+            // Server-side duplicate prevention: check if identical pending requirement already exists in current stage
+            const existingPendingRequirement = await Requirement.findOne({
+                student: req.session.user.id,
+                catalogueItem: catalogueItem._id,
+                quantity: parsedQuantity,
+                reason: reason.trim(),
+                currentStage: "floor_coordinator",
+                status: "Pending Floor Coordinator"
+            });
+
+            if (existingPendingRequirement) {
+                console.log("Duplicate requirement submission safely ignored");
+                return res.redirect("/requirements");
             }
 
             const newRequirement = new Requirement({
@@ -2944,21 +3062,10 @@ app.post(
                 return res.status(400).send("Invalid review action");
             }
 
-            const requirement = await Requirement.findOne({
-                _id: req.params.id,
-                hostel: hostel,
-                floor: floor
-            });
+            const nextStage = action === "Approved" ? "hostel_warden" : "completed";
+            const nextStatus = action === "Approved" ? "Pending Hostel Warden" : "Rejected by Floor Coordinator";
 
-            if (!requirement) {
-                return res.status(404).send("Requirement not found or access denied");
-            }
-
-            if (requirement.currentStage !== "floor_coordinator") {
-                return res.status(400).send("This requirement is not pending Floor Coordinator review");
-            }
-
-            requirement.history.push({
+            const historyEntry = {
                 stage: "floor_coordinator",
                 action: action,
                 reviewedBy: req.session.user.id,
@@ -2966,17 +3073,43 @@ app.post(
                 reviewerRole: req.session.user.role,
                 remarks: remarks ? remarks.trim() : "",
                 reviewedAt: new Date()
-            });
+            };
 
-            if (action === "Approved") {
-                requirement.currentStage = "hostel_warden";
-                requirement.status = "Pending Hostel Warden";
-            } else {
-                requirement.currentStage = "completed";
-                requirement.status = "Rejected by Floor Coordinator";
+            // Atomic conditional update ensuring the requirement can only advance once from floor_coordinator stage
+            const updateResult = await Requirement.updateOne(
+                {
+                    _id: req.params.id,
+                    hostel: hostel,
+                    floor: floor,
+                    currentStage: "floor_coordinator",
+                    status: "Pending Floor Coordinator"
+                },
+                {
+                    $set: {
+                        currentStage: nextStage,
+                        status: nextStatus
+                    },
+                    $push: {
+                        history: historyEntry
+                    }
+                }
+            );
+
+            if (updateResult.modifiedCount === 0) {
+                const existing = await Requirement.findOne({
+                    _id: req.params.id,
+                    hostel: hostel,
+                    floor: floor
+                });
+
+                if (!existing) {
+                    return res.status(404).send("Requirement not found or access denied");
+                }
+
+                // If already reviewed or advanced past floor_coordinator stage (duplicate request), redirect safely
+                return res.redirect("/floor-coordinator/requirements/" + req.params.id);
             }
 
-            await requirement.save();
             res.redirect("/floor-coordinator/requirements/" + req.params.id);
         } catch (err) {
             console.log(err);
@@ -3077,29 +3210,36 @@ app.post(
                 return res.status(403).send("Access denied: No valid hostel assigned to this warden account");
             }
 
-            // Perform eligibility check on the backend: requirements in this hostel awaiting Hostel Warden review
-            const eligibleRequirements = await Requirement.find({
-                hostel: hostel,
-                currentStage: "hostel_warden"
-            });
+            const now = new Date();
+            const historyEntry = {
+                stage: "hostel_warden",
+                action: "Approved",
+                reviewedBy: req.session.user.id,
+                reviewerName: req.session.user.name,
+                reviewerRole: req.session.user.role,
+                remarks: "Bulk approved by Hostel Warden",
+                reviewedAt: now
+            };
 
-            if (eligibleRequirements.length > 0) {
-                const now = new Date();
-                for (const requirement of eligibleRequirements) {
-                    requirement.history.push({
-                        stage: "hostel_warden",
-                        action: "Approved",
-                        reviewedBy: req.session.user.id,
-                        reviewerName: req.session.user.name,
-                        reviewerRole: req.session.user.role,
-                        remarks: "Bulk approved by Hostel Warden",
-                        reviewedAt: now
-                    });
-                    requirement.currentStage = "chief_warden";
-                    requirement.status = "Pending Chief Warden";
-                    await requirement.save();
+            // Atomic conditional bulk update on matching requirements in hostel_warden stage only.
+            // If duplicate requests arrive, only the first request matches pending records;
+            // subsequent requests match 0 records and do not duplicate history entries.
+            await Requirement.updateMany(
+                {
+                    hostel: hostel,
+                    currentStage: "hostel_warden",
+                    status: "Pending Hostel Warden"
+                },
+                {
+                    $set: {
+                        currentStage: "chief_warden",
+                        status: "Pending Chief Warden"
+                    },
+                    $push: {
+                        history: historyEntry
+                    }
                 }
-            }
+            );
 
             res.redirect("/hostel-warden/requirements");
         } catch (err) {
@@ -3213,20 +3353,10 @@ app.post(
                 return res.status(400).send("Invalid review action");
             }
 
-            const requirement = await Requirement.findOne({
-                _id: req.params.id,
-                hostel: hostel
-            });
+            const nextStage = action === "Approved" ? "chief_warden" : "completed";
+            const nextStatus = action === "Approved" ? "Pending Chief Warden" : "Rejected by Hostel Warden";
 
-            if (!requirement) {
-                return res.status(404).send("Requirement not found or access denied");
-            }
-
-            if (requirement.currentStage !== "hostel_warden") {
-                return res.status(400).send("This requirement is not pending Hostel Warden review");
-            }
-
-            requirement.history.push({
+            const historyEntry = {
                 stage: "hostel_warden",
                 action: action,
                 reviewedBy: req.session.user.id,
@@ -3234,17 +3364,41 @@ app.post(
                 reviewerRole: req.session.user.role,
                 remarks: remarks ? remarks.trim() : "",
                 reviewedAt: new Date()
-            });
+            };
 
-            if (action === "Approved") {
-                requirement.currentStage = "chief_warden";
-                requirement.status = "Pending Chief Warden";
-            } else {
-                requirement.currentStage = "completed";
-                requirement.status = "Rejected by Hostel Warden";
+            // Atomic conditional update ensuring the requirement can only advance once from hostel_warden stage
+            const updateResult = await Requirement.updateOne(
+                {
+                    _id: req.params.id,
+                    hostel: hostel,
+                    currentStage: "hostel_warden",
+                    status: "Pending Hostel Warden"
+                },
+                {
+                    $set: {
+                        currentStage: nextStage,
+                        status: nextStatus
+                    },
+                    $push: {
+                        history: historyEntry
+                    }
+                }
+            );
+
+            if (updateResult.modifiedCount === 0) {
+                const existing = await Requirement.findOne({
+                    _id: req.params.id,
+                    hostel: hostel
+                });
+
+                if (!existing) {
+                    return res.status(404).send("Requirement not found or access denied");
+                }
+
+                // If already reviewed or advanced past hostel_warden stage (duplicate request), redirect safely
+                return res.redirect("/hostel-warden/requirements/" + req.params.id);
             }
 
-            await requirement.save();
             res.redirect("/hostel-warden/requirements/" + req.params.id);
         } catch (err) {
             console.log(err);
