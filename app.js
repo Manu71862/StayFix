@@ -156,12 +156,20 @@ app.use(express.static(path.join(__dirname, "public")));
 app.use(express.urlencoded({ extended: true }));
 app.use(methodOverride("_method"));
 
+function getRoomCapacity(hostel, roomNumber) {
+    if (hostel === "MVHR Hostel" && typeof roomNumber === "string" && roomNumber.endsWith("-A")) {
+        return 1;
+    }
+    return 3;
+}
+
 async function initializeRooms() {
 
     const rooms = [];
 
     // MVHR Hostel
     // 9 floors × 16 rooms × 2 wings
+    // Wing A: 1 student per room; Wing B: 3 students per room
     for (let floor = 1; floor <= 9; floor++) {
 
         for (let room = 1; room <= 16; room++) {
@@ -173,7 +181,8 @@ async function initializeRooms() {
 
                 rooms.push({
                     hostel: "MVHR Hostel",
-                    roomNumber: `${roomNumber}-${section}`
+                    roomNumber: `${roomNumber}-${section}`,
+                    capacity: section === "A" ? 1 : 3
                 });
 
             }
@@ -192,7 +201,8 @@ async function initializeRooms() {
 
             rooms.push({
                 hostel: "SRK Hostel",
-                roomNumber: roomNumber
+                roomNumber: roomNumber,
+                capacity: 3
             });
 
         }
@@ -212,7 +222,8 @@ async function initializeRooms() {
 
                 rooms.push({
                     hostel: "Kalpana Chawla Hostel",
-                    roomNumber: `${roomNumber}-${section}`
+                    roomNumber: `${roomNumber}-${section}`,
+                    capacity: 3
                 });
 
             }
@@ -271,8 +282,13 @@ async function initializeRooms() {
         const key =
             `${room.hostel}|${room.roomNumber}`;
 
+        const capacity =
+            room.capacity !== undefined
+                ? room.capacity
+                : getRoomCapacity(room.hostel, room.roomNumber);
+
         const occupied =
-            Math.min(countMap[key] || 0, 3);
+            Math.min(countMap[key] || 0, capacity);
 
         return {
             updateOne: {
@@ -290,6 +306,7 @@ async function initializeRooms() {
                     },
 
                     $set: {
+                        capacity: capacity,
                         occupied: occupied
                     }
 
@@ -630,6 +647,22 @@ app.post("/register", async (req, res) => {
             await bcrypt.hash(password, 10);
 
 
+        const maxCapacity = getRoomCapacity(hostel, roomNumber);
+
+        const currentStudentCount = await User.countDocuments({
+            hostel: hostel,
+            roomNumber: roomNumber,
+            role: "student"
+        });
+
+        if (currentStudentCount >= maxCapacity) {
+
+            return res.send(
+                "This room is already full or does not exist"
+            );
+
+        }
+
         const room = await Room.findOneAndUpdate(
 
             {
@@ -638,7 +671,7 @@ app.post("/register", async (req, res) => {
                 roomNumber: roomNumber,
 
                 occupied: {
-                    $lt: 3
+                    $lt: maxCapacity
                 }
             },
 
@@ -3543,7 +3576,7 @@ app.get("/api/rooms", async (req, res) => {
                 ]
             }
         })
-        .select("hostel roomNumber occupied")
+        .select("hostel roomNumber occupied capacity")
         .sort({
             hostel: 1,
             roomNumber: 1
@@ -3560,9 +3593,15 @@ app.get("/api/rooms", async (req, res) => {
 
             if (roomData[room.hostel]) {
 
+                const capacity =
+                    room.capacity !== undefined && room.capacity !== null
+                        ? room.capacity
+                        : getRoomCapacity(room.hostel, room.roomNumber);
+
                 roomData[room.hostel].push({
                     roomNumber: room.roomNumber,
-                    occupied: room.occupied
+                    occupied: room.occupied,
+                    capacity: capacity
                 });
 
             }

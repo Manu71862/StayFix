@@ -62,10 +62,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         roomTomSelect.clear();
         roomTomSelect.clearOptions();
 
+        const roomCapacityHint = document.getElementById("roomCapacityHint");
+
         if (
             !selectedHostel ||
             !roomData[selectedHostel]
         ) {
+
+            if (roomCapacityHint) {
+                roomCapacityHint.textContent = "MVHR Wing A: 1 student per room. Other rooms: up to 3 students.";
+            }
 
             roomTomSelect.addOption({
                 value: "",
@@ -78,6 +84,14 @@ document.addEventListener("DOMContentLoaded", async () => {
             return;
         }
 
+        if (roomCapacityHint) {
+            if (selectedHostel === "MVHR Hostel") {
+                roomCapacityHint.textContent = "Wing A: 1 student per room (single occupancy). Wing B: up to 3 students per room.";
+            } else {
+                roomCapacityHint.textContent = "Maximum 3 students per room.";
+            }
+        }
+
         const rooms = roomData[selectedHostel];
 
         let availableRooms = 0;
@@ -86,7 +100,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             const roomNumber = room.roomNumber;
             const occupied = Number(room.occupied) || 0;
-            const available = 3 - occupied;
+            const capacity =
+                room.capacity != null && !isNaN(Number(room.capacity))
+                    ? Number(room.capacity)
+                    : (selectedHostel === "MVHR Hostel" && roomNumber.endsWith("-A") ? 1 : 3);
+            const available = capacity - occupied;
 
             if (available <= 0) {
                 return;
