@@ -1267,14 +1267,19 @@ app.get("/change-password", (req, res) => {
         return res.redirect("/login");
     }
 
+    const successMessage = req.query.success ? "Password changed successfully." : null;
+
     res.render("change-password", {
         resetMode: false,
-        csrfToken: res.locals.csrfToken
+        csrfToken: res.locals.csrfToken,
+        error: null,
+        success: successMessage,
+        user: req.session.user
     });
 
 });
 
-app.post("/change-password", async (req, res) => {
+app.post("/change-password", async (req, res, next) => {
 
     if (!req.session.user) {
         return res.redirect("/login");
@@ -1282,28 +1287,56 @@ app.post("/change-password", async (req, res) => {
 
     try {
 
-        const {
-            currentPassword,
-            newPassword,
-            confirmPassword
-        } = req.body;
+        const currentPassword = typeof req.body.currentPassword === "string" ? req.body.currentPassword : "";
+        const newPassword = typeof req.body.newPassword === "string" ? req.body.newPassword : "";
+        const confirmPassword = typeof req.body.confirmPassword === "string" ? req.body.confirmPassword : "";
 
         if (
             !currentPassword ||
             !newPassword ||
             !confirmPassword
         ) {
-            return res.send("All password fields are required");
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(400).render("change-password", {
+                resetMode: false,
+                csrfToken: csrfToken,
+                error: "All password fields are required",
+                success: null,
+                user: req.session.user
+            });
         }
 
         if (newPassword !== confirmPassword) {
-            return res.send("New passwords do not match");
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(400).render("change-password", {
+                resetMode: false,
+                csrfToken: csrfToken,
+                error: "New passwords do not match",
+                success: null,
+                user: req.session.user
+            });
         }
 
         if (newPassword.length < 8) {
-            return res.send(
-                "New password must be at least 8 characters"
-            );
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(400).render("change-password", {
+                resetMode: false,
+                csrfToken: csrfToken,
+                error: "New password must be at least 8 characters",
+                success: null,
+                user: req.session.user
+            });
+        }
+
+        if (currentPassword === newPassword) {
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(400).render("change-password", {
+                resetMode: false,
+                csrfToken: csrfToken,
+                error: "New password cannot be the same as your current password",
+                success: null,
+                user: req.session.user
+            });
         }
 
         const user = await User.findById(
@@ -1320,28 +1353,30 @@ app.post("/change-password", async (req, res) => {
         );
 
         if (!passwordMatches) {
-            // Check if this is a duplicate request and password was already updated to newPassword
-            const alreadyUpdated = await bcrypt.compare(
-                newPassword,
-                user.password
-            );
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(400).render("change-password", {
+                resetMode: false,
+                csrfToken: csrfToken,
+                error: "Current password is incorrect",
+                success: null,
+                user: req.session.user
+            });
+        }
 
-            if (alreadyUpdated) {
-                req.session.user.mustChangePassword = false;
-                if (user.role === "student") {
-                    return res.redirect("/student/dashboard");
-                } else if (user.role === "floor_coordinator") {
-                    return res.redirect("/floor-coordinator/dashboard");
-                } else if (user.role === "hostel_warden") {
-                    return res.redirect("/hostel-warden/dashboard");
-                } else if (user.role === "chief_warden") {
-                    return res.redirect("/chief-warden/dashboard");
-                } else {
-                    return res.redirect("/");
-                }
-            }
+        const isSameAsCurrent = await bcrypt.compare(
+            newPassword,
+            user.password
+        );
 
-            return res.send("Current password is incorrect");
+        if (isSameAsCurrent) {
+            const csrfToken = generateCsrfToken(req, res);
+            return res.status(400).render("change-password", {
+                resetMode: false,
+                csrfToken: csrfToken,
+                error: "New password cannot be the same as your current password",
+                success: null,
+                user: req.session.user
+            });
         }
 
         const hashedPassword = await bcrypt.hash(
@@ -1356,23 +1391,15 @@ app.post("/change-password", async (req, res) => {
 
         req.session.user.mustChangePassword = false;
 
-        if (user.role === "student") {
-            return res.redirect("/student/dashboard");
-        } else if (user.role === "floor_coordinator") {
-            return res.redirect("/floor-coordinator/dashboard");
-        } else if (user.role === "hostel_warden") {
-            return res.redirect("/hostel-warden/dashboard");
-        } else if (user.role === "chief_warden") {
-            return res.redirect("/chief-warden/dashboard");
-        } else {
-            return res.redirect("/");
-        }
+        req.session.save((err) => {
+            if (err) {
+                return next(err);
+            }
+            return res.redirect("/change-password?success=1");
+        });
 
     } catch (err) {
-
-        console.log(err);
-        res.status(500).send("Something went wrong");
-
+        return next(err);
     }
 
 });
