@@ -163,6 +163,11 @@ function getRoomCapacity(hostel, roomNumber) {
     return 3;
 }
 
+function escapeRegex(string) {
+    if (typeof string !== "string") return "";
+    return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 async function initializeRooms() {
 
     const rooms = [];
@@ -408,29 +413,15 @@ app.use((req, res, next) => {
 
 app.use(doubleCsrfProtection);
 
-function isStudent(req, res, next) {
-    if (!req.session.user) {
-        return res.redirect("/login");
-    }
-
-    if (req.session.user.role !== "student") {
-        return res.send("Access denied");
-    }
-
-    next();
-}
-
-function mustChangePassword(req, res, next) {
-    if (!req.session.user) {
-        return res.redirect("/login");
-    }
-
-    if (req.session.user.mustChangePassword === true) {
-        return res.redirect("/change-password");
-    }
-
-    next();
-}
+const {
+    requireAuth,
+    requireRole,
+    isStudent,
+    isFloorCoordinator,
+    isHostelWarden,
+    isChiefWarden,
+    mustChangePassword
+} = require("./middleware/auth");
 
 function buildComplaintFilter(query, baseScope = {}) {
     const filter = { ...baseScope };
@@ -489,7 +480,7 @@ function buildComplaintFilter(query, baseScope = {}) {
 app.get("/", (req, res) => {
     res.render("home");
 });
-app.get("/login", (req, res) => {
+app.get("/login", (req, res, next) => {
     try {
         const csrfToken = generateCsrfToken(req, res);
         const sessionExpired =
@@ -504,24 +495,33 @@ app.get("/login", (req, res) => {
         });
 
     } catch (err) {
-        console.log(err);
-        res.status(500).send("Something went wrong");
+        return next(err);
     }
 });
 
-app.get("/register", (req, res) => {
+app.get("/register", (req, res, next) => {
     try {
         res.render("register");
     } catch (err) {
-        console.log(err);
-        res.status(500).send("Something went wrong");
+        return next(err);
     }
 });
 
+const registerLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: "Too many registration attempts from this IP. Please try again later."
+});
 
-app.post("/register", async (req, res) => {
+app.post("/register", registerLimiter, async (req, res, next) => {
 
     try {
+
+        if (!req.body || typeof req.body !== "object") {
+            return res.status(400).send("Invalid registration request");
+        }
 
         const {
             name,
@@ -532,6 +532,18 @@ app.post("/register", async (req, res) => {
             username,
             password
         } = req.body;
+
+        if (
+            typeof name !== "string" ||
+            typeof studentId !== "string" ||
+            typeof email !== "string" ||
+            typeof hostel !== "string" ||
+            typeof roomNumber !== "string" ||
+            typeof username !== "string" ||
+            typeof password !== "string"
+        ) {
+            return res.status(400).send("Invalid input: all registration fields must be strings");
+        }
 
 
         const validHostels = [
@@ -775,13 +787,7 @@ app.post("/register", async (req, res) => {
 
 
     } catch (err) {
-
-        console.log(err);
-
-        res.status(500).send(
-            "Something went wrong"
-        );
-
+        return next(err);
     }
 
 });
@@ -794,21 +800,28 @@ const loginLimiter = rateLimit({
     message: "Too many login attempts. Please try again later."
 });
 
-app.post("/login", loginLimiter, (req, res) => {
+app.post("/login", loginLimiter, (req, res, next) => {
 
     let {
         email,
         password
     } = req.body;
 
-    if (!email || !password) {
+    if (
+        typeof email !== "string" ||
+        typeof password !== "string" ||
+        !email.trim() ||
+        !password
+    ) {
         const csrfToken = generateCsrfToken(req, res);
         return res.status(400).render("login", {
             csrfToken: csrfToken,
             error: "Email/username and password are required",
-            email: email || ""
+            email: typeof email === "string" ? email : ""
         });
     }
+
+    email = email.trim();
 
     User.findOne({
         $or: [
@@ -921,29 +934,13 @@ app.post("/login", loginLimiter, (req, res) => {
         })
 
         .catch((err) => {
-
-            console.log(err);
-            const csrfToken = generateCsrfToken(req, res);
-            return res.status(500).render("login", {
-                csrfToken: csrfToken,
-                error: "Something went wrong",
-                email: email || ""
-            });
-
+            return next(err);
         });
 
     })
 
     .catch((err) => {
-
-        console.log(err);
-        const csrfToken = generateCsrfToken(req, res);
-        return res.status(500).render("login", {
-            csrfToken: csrfToken,
-            error: "Something went wrong",
-            email: email || ""
-        });
-
+        return next(err);
     });
 
 });
@@ -956,7 +953,15 @@ app.get("/forgot-password", (req, res) => {
 
 });
 
-app.post("/forgot-password", async (req, res) => {
+const forgotPasswordLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: "Too many password reset attempts. Please try again later."
+});
+
+app.post("/forgot-password", forgotPasswordLimiter, async (req, res, next) => {
 
     try {
 
@@ -966,10 +971,10 @@ app.post("/forgot-password", async (req, res) => {
 
 
         // Check email
-        if (!email) {
+        if (typeof email !== "string" || !email.trim()) {
 
-            return res.send(
-                "Email is required"
+            return res.status(400).send(
+                "A valid email address is required"
             );
 
         }
@@ -1053,9 +1058,7 @@ app.post("/forgot-password", async (req, res) => {
             err
         );
 
-        res.status(500).send(
-            "Something went wrong while sending the verification code"
-        );
+        return next(err);
 
     }
 
@@ -1075,7 +1078,15 @@ app.get("/verify-reset-code", (req, res) => {
 });
 
 
-app.post("/verify-reset-code", async (req, res) => {
+const verifyResetCodeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: "Too many verification attempts. Please try again later."
+});
+
+app.post("/verify-reset-code", verifyResetCodeLimiter, async (req, res, next) => {
 
     try {
 
@@ -1087,8 +1098,8 @@ app.post("/verify-reset-code", async (req, res) => {
             code
         } = req.body;
 
-        if (!code) {
-            return res.send(
+        if (typeof code !== "string" || !code.trim()) {
+            return res.status(400).send(
                 "Verification code is required"
             );
         }
@@ -1160,10 +1171,7 @@ app.post("/verify-reset-code", async (req, res) => {
 
     } catch (err) {
 
-        console.log(err);
-        res.status(500).send(
-            "Something went wrong"
-        );
+        return next(err);
 
     }
 
@@ -1185,7 +1193,7 @@ app.get("/reset-password", (req, res) => {
 
 });
 
-app.post("/reset-password", async (req, res) => {
+app.post("/reset-password", async (req, res, next) => {
 
     try {
 
@@ -1202,22 +1210,24 @@ app.post("/reset-password", async (req, res) => {
         } = req.body;
 
         if (
+            typeof newPassword !== "string" ||
+            typeof confirmPassword !== "string" ||
             !newPassword ||
             !confirmPassword
         ) {
-            return res.send(
+            return res.status(400).send(
                 "All password fields are required"
             );
         }
 
         if (newPassword !== confirmPassword) {
-            return res.send(
+            return res.status(400).send(
                 "New passwords do not match"
             );
         }
 
         if (newPassword.length < 8) {
-            return res.send(
+            return res.status(400).send(
                 "New password must be at least 8 characters"
             );
         }
@@ -1252,20 +1262,13 @@ app.post("/reset-password", async (req, res) => {
 
     } catch (err) {
 
-        console.log(err);
-        res.status(500).send(
-            "Something went wrong"
-        );
+        return next(err);
 
     }
 
 });
 
-app.get("/change-password", (req, res) => {
-
-    if (!req.session.user) {
-        return res.redirect("/login");
-    }
+app.get("/change-password", requireAuth, (req, res) => {
 
     const successMessage = req.query.success ? "Password changed successfully." : null;
 
@@ -1279,11 +1282,7 @@ app.get("/change-password", (req, res) => {
 
 });
 
-app.post("/change-password", async (req, res, next) => {
-
-    if (!req.session.user) {
-        return res.redirect("/login");
-    }
+app.post("/change-password", requireAuth, async (req, res, next) => {
 
     try {
 
@@ -1404,13 +1403,13 @@ app.post("/change-password", async (req, res, next) => {
 
 });
 
-app.get("/logout", (req, res) => {
+app.get("/logout", requireAuth, (req, res, next) => {
 
     req.session.destroy((err) => {
 
         if (err) {
             console.log(err);
-            return res.send("Logout failed");
+            return next(err);
         }
 
         res.redirect("/login");
@@ -1422,7 +1421,7 @@ app.get("/logout", (req, res) => {
 app.get(
     "/student/dashboard",
     isStudent,
-    async (req, res) => {
+    async (req, res, next) => {
 
         try {
 
@@ -1448,8 +1447,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.send("Something went wrong");
+            return next(err);
 
         }
 
@@ -1459,7 +1457,7 @@ app.get(
 app.get(
     "/complaints",
     isStudent,
-    async (req, res) => {
+    async (req, res, next) => {
 
         try {
 
@@ -1484,8 +1482,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.send("Something went wrong");
+            return next(err);
 
         }
 
@@ -1502,7 +1499,7 @@ app.get("/complaints/new", isStudent, (req, res) => {
 app.post(
     "/complaints",
     isStudent,
-    async (req, res) => {
+    async (req, res, next) => {
 
         try {
 
@@ -1512,6 +1509,17 @@ app.post(
                 title,
                 description
             } = req.body;
+
+            if (
+                typeof complaintType !== "string" ||
+                typeof category !== "string" ||
+                typeof title !== "string" ||
+                typeof description !== "string"
+            ) {
+                return res.status(400).send(
+                    "Invalid complaint input data"
+                );
+            }
 
             const allowedTypes = ["room", "floor"];
             if (!complaintType || !allowedTypes.includes(complaintType)) {
@@ -1590,8 +1598,7 @@ app.post(
 
         } catch (err) {
 
-            console.log(err);
-            res.send("Something went wrong");
+            return next(err);
 
         }
 
@@ -1600,16 +1607,8 @@ app.post(
 
 app.get(
     "/floor-coordinator/dashboard",
-    mustChangePassword,
-    async (req, res) => {
-
-        if (!req.session.user) {
-            return res.redirect("/login");
-        }
-
-        if (req.session.user.role !== "floor_coordinator") {
-            return res.redirect("/login");
-        }
+    isFloorCoordinator,
+    async (req, res, next) => {
 
         try {
 
@@ -1619,7 +1618,7 @@ app.get(
             const baseScope = {
                 hostel: hostel,
                 roomNumber: {
-                    $regex: "^" + floor
+                    $regex: "^" + escapeRegex(floor)
                 }
             };
 
@@ -1660,8 +1659,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.send("Something went wrong");
+            return next(err);
 
         }
 
@@ -1669,16 +1667,8 @@ app.get(
 );
 app.get(
     "/floor-coordinator/complaints/:id",
-    mustChangePassword,
-    async (req, res) => {
-
-        if (!req.session.user) {
-            return res.redirect("/login");
-        }
-
-        if (req.session.user.role !== "floor_coordinator") {
-            return res.redirect("/login");
-        }
+    isFloorCoordinator,
+    async (req, res, next) => {
 
         try {
 
@@ -1689,7 +1679,7 @@ app.get(
                 _id: req.params.id,
                 hostel: hostel,
                 roomNumber: {
-                    $regex: "^" + floor
+                    $regex: "^" + escapeRegex(floor)
                 }
             }).lean();
 
@@ -1709,10 +1699,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.status(500).send(
-                "Something went wrong"
-            );
+            return next(err);
 
         }
 
@@ -1721,16 +1708,8 @@ app.get(
 
 app.post(
     "/floor-coordinator/complaints/:id/status",
-    mustChangePassword,
-    async (req, res) => {
-
-        if (!req.session.user) {
-            return res.redirect("/login");
-        }
-
-        if (req.session.user.role !== "floor_coordinator") {
-            return res.redirect("/login");
-        }
+    isFloorCoordinator,
+    async (req, res, next) => {
 
         try {
 
@@ -1748,7 +1727,7 @@ app.post(
                 "Rejected"
             ];
 
-            if (!allowedStatuses.includes(status)) {
+            if (typeof status !== "string" || !allowedStatuses.includes(status)) {
                 return res.status(400).send(
                     "Invalid status"
                 );
@@ -1760,7 +1739,7 @@ app.post(
                     _id: req.params.id,
                     hostel: hostel,
                     roomNumber: {
-                        $regex: "^" + floor
+                        $regex: "^" + escapeRegex(floor)
                     },
                     status: { $ne: status }
                 },
@@ -1774,7 +1753,7 @@ app.post(
                     _id: req.params.id,
                     hostel: hostel,
                     roomNumber: {
-                        $regex: "^" + floor
+                        $regex: "^" + escapeRegex(floor)
                     }
                 });
 
@@ -1792,10 +1771,7 @@ app.post(
 
         } catch (err) {
 
-            console.log(err);
-            res.status(500).send(
-                "Something went wrong"
-            );
+            return next(err);
 
         }
 
@@ -1805,7 +1781,7 @@ app.post(
 app.get(
     "/hostel-warden/dashboard",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
 
         if (!req.session.user) {
             return res.redirect("/login");
@@ -1888,8 +1864,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.send("Something went wrong");
+            return next(err);
 
         }
 
@@ -1899,7 +1874,7 @@ app.get(
 app.get(
     "/hostel-warden/complaints/:id",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
 
         if (!req.session.user) {
             return res.redirect("/login");
@@ -1945,10 +1920,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.status(500).send(
-                "Something went wrong"
-            );
+            return next(err);
 
         }
 
@@ -1958,7 +1930,7 @@ app.get(
 app.post(
     "/hostel-warden/complaints/:id/status",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
 
         if (!req.session.user) {
             return res.redirect("/login");
@@ -1981,7 +1953,7 @@ app.post(
                 "Rejected"
             ];
 
-            if (!allowedStatuses.includes(status)) {
+            if (typeof status !== "string" || !allowedStatuses.includes(status)) {
                 return res.status(400).send(
                     "Invalid status"
                 );
@@ -2032,10 +2004,7 @@ app.post(
 
         } catch (err) {
 
-            console.log(err);
-            res.status(500).send(
-                "Something went wrong"
-            );
+            return next(err);
 
         }
 
@@ -2045,7 +2014,7 @@ app.post(
 app.get(
     "/chief-warden/dashboard",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
 
         if (!req.session.user) {
             return res.redirect("/login");
@@ -2111,8 +2080,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.send("Something went wrong");
+            return next(err);
 
         }
 
@@ -2122,7 +2090,7 @@ app.get(
 app.get(
     "/chief-warden/complaints/:id",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
 
         if (!req.session.user) {
             return res.redirect("/login");
@@ -2154,10 +2122,7 @@ app.get(
 
         } catch (err) {
 
-            console.log(err);
-            res.status(500).send(
-                "Something went wrong"
-            );
+            return next(err);
 
         }
 
@@ -2167,7 +2132,7 @@ app.get(
 app.post(
     "/chief-warden/complaints/:id/status",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
 
         if (!req.session.user) {
             return res.redirect("/login");
@@ -2190,7 +2155,7 @@ app.post(
                 "Rejected"
             ];
 
-            if (!allowedStatuses.includes(status)) {
+            if (typeof status !== "string" || !allowedStatuses.includes(status)) {
                 return res.status(400).send(
                     "Invalid status"
                 );
@@ -2223,10 +2188,7 @@ app.post(
 
         } catch (err) {
 
-            console.log(err);
-            res.status(500).send(
-                "Something went wrong"
-            );
+            return next(err);
 
         }
 
@@ -2674,7 +2636,7 @@ async function getChiefWardenAssetMatrix() {
 app.get(
     "/floor-coordinator/catalogue",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "floor_coordinator") {
             return res.redirect("/login");
         }
@@ -2694,8 +2656,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -2703,7 +2664,7 @@ app.get(
 app.post(
     "/floor-coordinator/catalogue",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "floor_coordinator") {
             return res.redirect("/login");
         }
@@ -2712,6 +2673,14 @@ app.post(
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
             const { name, category, description, maxQuantityPerRequest } = req.body;
+
+            if (
+                typeof name !== "string" ||
+                typeof category !== "string" ||
+                (description !== undefined && typeof description !== "string")
+            ) {
+                return res.status(400).send("Invalid input format: name and category must be strings");
+            }
 
             const allowedCategories = [
                 "Furniture",
@@ -2738,7 +2707,7 @@ app.post(
             const existingItem = await RequirementItem.findOne({
                 hostel: hostel,
                 floor: floor,
-                name: { $regex: new RegExp(`^${name.trim()}$`, "i") }
+                name: { $regex: new RegExp(`^${escapeRegex(name.trim())}$`, "i") }
             });
 
             if (existingItem) {
@@ -2763,8 +2732,7 @@ app.post(
                 // If a duplicate request arrived and the item was already created, redirect safely to catalogue
                 return res.redirect("/floor-coordinator/catalogue");
             }
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -2772,7 +2740,7 @@ app.post(
 app.post(
     "/floor-coordinator/catalogue/:id/edit",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "floor_coordinator") {
             return res.redirect("/login");
         }
@@ -2781,6 +2749,14 @@ app.post(
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
             const { name, category, description, maxQuantityPerRequest } = req.body;
+
+            if (
+                typeof name !== "string" ||
+                typeof category !== "string" ||
+                (description !== undefined && typeof description !== "string")
+            ) {
+                return res.status(400).send("Invalid input format: name and category must be strings");
+            }
 
             const allowedCategories = [
                 "Furniture",
@@ -2804,6 +2780,17 @@ app.post(
                 return res.status(400).send("Max quantity per request must be between 1 and 20");
             }
 
+            const existingDuplicate = await RequirementItem.findOne({
+                _id: { $ne: req.params.id },
+                hostel: hostel,
+                floor: floor,
+                name: { $regex: new RegExp(`^${escapeRegex(name.trim())}$`, "i") }
+            });
+
+            if (existingDuplicate) {
+                return res.status(400).send("A catalogue item with this name already exists for your floor");
+            }
+
             const item = await RequirementItem.findOne({
                 _id: req.params.id,
                 hostel: hostel,
@@ -2825,8 +2812,7 @@ app.post(
             if (err.code === 11000) {
                 return res.status(400).send("A catalogue item with this name already exists for your floor");
             }
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -2834,7 +2820,7 @@ app.post(
 app.post(
     "/floor-coordinator/catalogue/:id/toggle",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "floor_coordinator") {
             return res.redirect("/login");
         }
@@ -2843,6 +2829,10 @@ app.post(
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
             const { action } = req.body;
+
+            if (typeof action !== "string") {
+                return res.status(400).send("Invalid action format");
+            }
 
             const targetActive = action === "enable" ? true : (action === "disable" ? false : null);
 
@@ -2891,8 +2881,7 @@ app.post(
 
             res.redirect("/floor-coordinator/catalogue");
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -2904,7 +2893,7 @@ app.post(
 app.get(
     "/requirements",
     isStudent,
-    async (req, res) => {
+    async (req, res, next) => {
         try {
             const requirements = await Requirement.find({
                 student: req.session.user.id
@@ -2917,8 +2906,7 @@ app.get(
                 requirements: requirements
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -2926,7 +2914,7 @@ app.get(
 app.get(
     "/requirements/new",
     isStudent,
-    async (req, res) => {
+    async (req, res, next) => {
         try {
             const hostel = req.session.user.hostel;
             const floor = getStudentFloor(req.session.user.roomNumber);
@@ -2947,8 +2935,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -2956,11 +2943,18 @@ app.get(
 app.post(
     "/requirements",
     isStudent,
-    async (req, res) => {
+    async (req, res, next) => {
         try {
             const { catalogueItemId, quantity, reason } = req.body;
             const hostel = req.session.user.hostel;
             const floor = getStudentFloor(req.session.user.roomNumber);
+
+            if (
+                typeof catalogueItemId !== "string" ||
+                typeof reason !== "string"
+            ) {
+                return res.status(400).send("Invalid requirement input format");
+            }
 
             if (!catalogueItemId) {
                 return res.status(400).send("Please select a catalogue item");
@@ -3023,8 +3017,7 @@ app.post(
             await newRequirement.save();
             res.redirect("/requirements");
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3036,7 +3029,7 @@ app.post(
 app.get(
     "/floor-coordinator/requirements",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "floor_coordinator") {
             return res.redirect("/login");
         }
@@ -3064,8 +3057,7 @@ app.get(
                 aggregations: aggregations
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3073,7 +3065,7 @@ app.get(
 app.get(
     "/floor-coordinator/requirements/:id",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "floor_coordinator") {
             return res.redirect("/login");
         }
@@ -3098,8 +3090,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3107,7 +3098,7 @@ app.get(
 app.post(
     "/floor-coordinator/requirements/:id/review",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "floor_coordinator") {
             return res.redirect("/login");
         }
@@ -3116,6 +3107,13 @@ app.post(
             const hostel = req.session.user.hostel;
             const floor = req.session.user.assignedFloor;
             const { action, remarks } = req.body;
+
+            if (
+                typeof action !== "string" ||
+                (remarks !== undefined && typeof remarks !== "string")
+            ) {
+                return res.status(400).send("Invalid review input format");
+            }
 
             const allowedActions = ["Approved", "Rejected"];
             if (!allowedActions.includes(action)) {
@@ -3172,8 +3170,7 @@ app.post(
 
             res.redirect("/floor-coordinator/requirements/" + req.params.id);
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3185,7 +3182,7 @@ app.post(
 app.get(
     "/hostel-warden/requirements",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "hostel_warden") {
             return res.redirect("/login");
         }
@@ -3244,8 +3241,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3253,7 +3249,7 @@ app.get(
 app.post(
     "/hostel-warden/requirements/approve-all",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "hostel_warden") {
             return res.redirect("/login");
         }
@@ -3303,8 +3299,7 @@ app.post(
 
             res.redirect("/hostel-warden/requirements");
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3312,7 +3307,7 @@ app.post(
 app.get(
     "/hostel-warden/approved-assets",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "hostel_warden") {
             return res.redirect("/login");
         }
@@ -3329,7 +3324,10 @@ app.get(
                 return res.status(403).send("Access denied: No valid hostel assigned to this warden account");
             }
 
-            const selectedItem = req.query.item ? req.query.item.trim() : null;
+            const selectedItem =
+                typeof req.query.item === "string" && req.query.item.trim()
+                    ? req.query.item.trim()
+                    : null;
 
             const approvedMatchFilter = {
                 hostel: hostel,
@@ -3359,8 +3357,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3368,7 +3365,7 @@ app.get(
 app.get(
     "/hostel-warden/requirements/:id",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "hostel_warden") {
             return res.redirect("/login");
         }
@@ -3390,8 +3387,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3399,7 +3395,7 @@ app.get(
 app.post(
     "/hostel-warden/requirements/:id/review",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "hostel_warden") {
             return res.redirect("/login");
         }
@@ -3407,6 +3403,13 @@ app.post(
         try {
             const hostel = req.session.user.hostel;
             const { action, remarks } = req.body;
+
+            if (
+                typeof action !== "string" ||
+                (remarks !== undefined && typeof remarks !== "string")
+            ) {
+                return res.status(400).send("Invalid review input format");
+            }
 
             const allowedActions = ["Approved", "Rejected"];
             if (!allowedActions.includes(action)) {
@@ -3461,8 +3464,7 @@ app.post(
 
             res.redirect("/hostel-warden/requirements/" + req.params.id);
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3474,7 +3476,7 @@ app.post(
 app.get(
     "/chief-warden/requirements",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "chief_warden") {
             return res.redirect("/login");
         }
@@ -3496,8 +3498,7 @@ app.get(
                 hostelSummary: hostelSummary
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3505,14 +3506,20 @@ app.get(
 app.get(
     "/chief-warden/approved-assets",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "chief_warden") {
             return res.redirect("/login");
         }
 
         try {
-            const selectedItem = req.query.item ? req.query.item.trim() : null;
-            const selectedCategory = req.query.category ? req.query.category.trim() : null;
+            const selectedItem =
+                typeof req.query.item === "string" && req.query.item.trim()
+                    ? req.query.item.trim()
+                    : null;
+            const selectedCategory =
+                typeof req.query.category === "string" && req.query.category.trim()
+                    ? req.query.category.trim()
+                    : null;
 
             const approvedMatchFilter = {
                 status: { $in: ["Pending Chief Warden", "Approved"] },
@@ -3546,8 +3553,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3555,7 +3561,7 @@ app.get(
 app.get(
     "/chief-warden/requirements/:id",
     mustChangePassword,
-    async (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "chief_warden") {
             return res.redirect("/login");
         }
@@ -3573,8 +3579,7 @@ app.get(
                 csrfToken: res.locals.csrfToken
             });
         } catch (err) {
-            console.log(err);
-            res.status(500).send("Something went wrong");
+            return next(err);
         }
     }
 );
@@ -3582,15 +3587,75 @@ app.get(
 app.post(
     "/chief-warden/requirements/:id/review",
     mustChangePassword,
-    (req, res) => {
+    async (req, res, next) => {
         if (!req.session.user || req.session.user.role !== "chief_warden") {
             return res.redirect("/login");
         }
-        return res.status(403).send("Forbidden: Chief Warden requirements workflow is view-only. Approvals and rejections cannot be performed at this stage.");
+
+        try {
+            const { action, remarks } = req.body;
+
+            if (
+                typeof action !== "string" ||
+                (remarks !== undefined && typeof remarks !== "string")
+            ) {
+                return res.status(400).send("Invalid review action or input format");
+            }
+
+            const allowedActions = ["Approved", "Rejected"];
+            if (!allowedActions.includes(action)) {
+                return res.status(400).send("Invalid review action");
+            }
+
+            const nextStatus = action === "Approved" ? "Approved" : "Rejected by Chief Warden";
+
+            const historyEntry = {
+                stage: "chief_warden",
+                action: action,
+                reviewedBy: req.session.user.id,
+                reviewerName: req.session.user.name,
+                reviewerRole: req.session.user.role,
+                remarks: remarks ? remarks.trim() : "",
+                reviewedAt: new Date()
+            };
+
+            // Atomic conditional update ensuring the requirement can only advance once from chief_warden stage
+            const updateResult = await Requirement.updateOne(
+                {
+                    _id: req.params.id,
+                    currentStage: "chief_warden",
+                    status: "Pending Chief Warden"
+                },
+                {
+                    $set: {
+                        currentStage: "completed",
+                        status: nextStatus
+                    },
+                    $push: {
+                        history: historyEntry
+                    }
+                }
+            );
+
+            if (updateResult.modifiedCount === 0) {
+                const existing = await Requirement.findById(req.params.id);
+
+                if (!existing) {
+                    return res.status(404).send("Requirement not found");
+                }
+
+                // If already reviewed (duplicate request), redirect safely
+                return res.redirect("/chief-warden/requirements/" + req.params.id);
+            }
+
+            res.redirect("/chief-warden/requirements/" + req.params.id);
+        } catch (err) {
+            return next(err);
+        }
     }
 );
 
-app.get("/api/rooms", async (req, res) => {
+app.get("/api/rooms", async (req, res, next) => {
 
     try {
 
@@ -3639,11 +3704,7 @@ app.get("/api/rooms", async (req, res) => {
 
     } catch (err) {
 
-        console.error("Failed to load rooms:", err);
-
-        res.status(500).json({
-            error: "Failed to load rooms"
-        });
+        return next(err);
 
     }
 
